@@ -1,0 +1,151 @@
+import Foundation
+import Observation
+
+/// Modifier keys that can act as the dictation trigger. Tapping one alone types nothing.
+nonisolated enum TriggerKey: String, CaseIterable, Identifiable, Sendable {
+    case rightOption, rightCommand, rightShift, fn
+
+    var id: String { rawValue }
+
+    /// Virtual key code reported in `flagsChanged` events.
+    var keyCode: Int64 {
+        switch self {
+        case .rightOption: 61
+        case .rightCommand: 54
+        case .rightShift: 60
+        case .fn: 63
+        }
+    }
+
+    /// Bit in the raw event flags that is set while this exact key is held.
+    var flagMask: UInt64 {
+        switch self {
+        case .rightOption: 0x40      // NX_DEVICERALTKEYMASK
+        case .rightCommand: 0x10     // NX_DEVICERCMDKEYMASK
+        case .rightShift: 0x04       // NX_DEVICERSHIFTKEYMASK
+        case .fn: 0x800000           // NX_SECONDARYFNMASK
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .rightOption: "⌥"
+        case .rightCommand: "⌘"
+        case .rightShift: "⇧"
+        case .fn: "fn"
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .rightOption: "Right Option ⌥"
+        case .rightCommand: "Right Command ⌘"
+        case .rightShift: "Right Shift ⇧"
+        case .fn: "Fn / Globe"
+        }
+    }
+
+    var shortLabel: String {
+        switch self {
+        case .rightOption: "Right ⌥"
+        case .rightCommand: "Right ⌘"
+        case .rightShift: "Right ⇧"
+        case .fn: "Fn"
+        }
+    }
+}
+
+nonisolated enum CleanupMode: String, CaseIterable, Identifiable, Sendable {
+    case smart, light, raw
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .smart: "Smart"
+        case .light: "Light"
+        case .raw: "Raw"
+        }
+    }
+
+    var summary: String {
+        switch self {
+        case .smart: "Removes fillers, applies self-corrections and fixes punctuation with the on-device model."
+        case .light: "Removes fillers and applies your dictionary. No language model."
+        case .raw: "Inserts exactly what the speech engine heard."
+        }
+    }
+}
+
+nonisolated struct DictionaryEntry: Codable, Identifiable, Hashable, Sendable {
+    var id = UUID()
+    var heard: String
+    var replacement: String
+}
+
+struct LastDictation {
+    var text: String
+    var appName: String?
+    var date: Date
+    var inserted: Bool
+}
+
+@Observable
+final class AppSettings {
+    static let shared = AppSettings()
+
+    static let maxDurationChoices = [1, 2, 5, 10, 30]
+
+    var triggerKey: TriggerKey {
+        didSet { defaults.set(triggerKey.rawValue, forKey: Key.triggerKey) }
+    }
+    /// Seconds allowed between the two taps of a double-tap (0.2–0.5).
+    var doubleTapWindow: Double {
+        didSet { defaults.set(doubleTapWindow, forKey: Key.doubleTapWindow) }
+    }
+    var maxDurationMinutes: Int {
+        didSet { defaults.set(maxDurationMinutes, forKey: Key.maxDuration) }
+    }
+    var cleanupMode: CleanupMode {
+        didSet { defaults.set(cleanupMode.rawValue, forKey: Key.cleanupMode) }
+    }
+    var soundsEnabled: Bool {
+        didSet { defaults.set(soundsEnabled, forKey: Key.sounds) }
+    }
+    var onboardingDone: Bool {
+        didSet { defaults.set(onboardingDone, forKey: Key.onboardingDone) }
+    }
+    var dictionary: [DictionaryEntry] {
+        didSet {
+            if let data = try? JSONEncoder().encode(dictionary) {
+                defaults.set(data, forKey: Key.dictionary)
+            }
+        }
+    }
+
+    private let defaults = UserDefaults.standard
+
+    private enum Key {
+        static let triggerKey = "triggerKey"
+        static let doubleTapWindow = "doubleTapWindow"
+        static let maxDuration = "maxDurationMinutes"
+        static let cleanupMode = "cleanupMode"
+        static let sounds = "soundsEnabled"
+        static let onboardingDone = "onboardingDone"
+        static let dictionary = "dictionary"
+    }
+
+    private init() {
+        let d = UserDefaults.standard
+        triggerKey = d.string(forKey: Key.triggerKey).flatMap(TriggerKey.init) ?? .rightOption
+        let window = d.double(forKey: Key.doubleTapWindow)
+        doubleTapWindow = window == 0 ? 0.3 : min(max(window, 0.2), 0.5)
+        let minutes = d.integer(forKey: Key.maxDuration)
+        maxDurationMinutes = minutes == 0 ? 5 : minutes
+        cleanupMode = d.string(forKey: Key.cleanupMode).flatMap(CleanupMode.init) ?? .smart
+        soundsEnabled = d.object(forKey: Key.sounds) as? Bool ?? true
+        onboardingDone = d.bool(forKey: Key.onboardingDone)
+        dictionary = d.data(forKey: Key.dictionary)
+            .flatMap { try? JSONDecoder().decode([DictionaryEntry].self, from: $0) } ?? []
+    }
+}
