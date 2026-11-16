@@ -1,4 +1,4 @@
-import AVFoundation
+@preconcurrency import AVFoundation
 
 nonisolated enum AudioCaptureError: LocalizedError {
     case noInputDevice
@@ -39,7 +39,9 @@ nonisolated final class AudioCapture: @unchecked Sendable {
 
             let capacity = AVAudioFrameCount((Double(buffer.frameLength) * ratio).rounded(.up)) + 32
             guard let output = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: capacity) else { return }
-            var consumed = false
+            // The converter calls this block synchronously, on this thread, before `convert` returns.
+            nonisolated(unsafe) var consumed = false
+            nonisolated(unsafe) let source = buffer
             var error: NSError?
             let status = converter.convert(to: output, error: &error) { _, inputStatus in
                 if consumed {
@@ -48,7 +50,7 @@ nonisolated final class AudioCapture: @unchecked Sendable {
                 }
                 consumed = true
                 inputStatus.pointee = .haveData
-                return buffer
+                return source
             }
             guard status != .error, output.frameLength > 0 else { return }
             onBuffer(output)

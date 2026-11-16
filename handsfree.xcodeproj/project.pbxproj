@@ -6,6 +6,11 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		5FC1EA0130AB7A0400137CCC /* CleanupKit in Frameworks */ = {isa = PBXBuildFile; productRef = 5FC1EA0330AB7A0400137CCC /* CleanupKit */; };
+		5FC1EA0230AB7A0400137CCC /* CleanupAI in Frameworks */ = {isa = PBXBuildFile; productRef = 5FC1EA0430AB7A0400137CCC /* CleanupAI */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXFileReference section */
 		5F0D090F30AB7A0400137CCC /* handsfree.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = handsfree.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -23,6 +28,8 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				5FC1EA0130AB7A0400137CCC /* CleanupKit in Frameworks */,
+				5FC1EA0230AB7A0400137CCC /* CleanupAI in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -65,6 +72,8 @@
 			);
 			name = handsfree;
 			packageProductDependencies = (
+				5FC1EA0330AB7A0400137CCC /* CleanupKit */,
+				5FC1EA0430AB7A0400137CCC /* CleanupAI */,
 			);
 			productName = handsfree;
 			productReference = 5F0D090F30AB7A0400137CCC /* handsfree.app */;
@@ -94,6 +103,9 @@
 			);
 			mainGroup = 5F0D090630AB7A0400137CCC;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				5FC1EA0530AB7A0400137CCC /* XCLocalSwiftPackageReference "CleanupKit" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 5F0D091030AB7A0400137CCC /* Products */;
 			projectDirPath = "";
@@ -123,6 +135,24 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		5FC1EA0530AB7A0400137CCC /* XCLocalSwiftPackageReference "CleanupKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = CleanupKit;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		5FC1EA0330AB7A0400137CCC /* CleanupKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = CleanupKit;
+		};
+		5FC1EA0430AB7A0400137CCC /* CleanupAI */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = CleanupAI;
+		};
+/* End XCSwiftPackageProductDependency section */
 
 /* Begin XCBuildConfiguration section */
 		5F0D091A30AB7A0400137CCC /* Debug */ = {
@@ -277,7 +307,7 @@
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
-				SWIFT_VERSION = 5.0;
+				SWIFT_VERSION = 6.0;
 			};
 			name = Debug;
 		};
@@ -313,7 +343,7 @@
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
-				SWIFT_VERSION = 5.0;
+				SWIFT_VERSION = 6.0;
 			};
 			name = Release;
 		};

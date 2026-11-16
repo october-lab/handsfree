@@ -9,7 +9,7 @@ struct handsfreeApp: App {
         MenuBarExtra {
             MenuPopoverView()
         } label: {
-            Image(systemName: DictationController.shared.state == .listening ? "mic.fill" : "mic")
+            Image(systemName: SessionController.shared.state == .listening ? "mic.fill" : "mic")
                 .accessibilityLabel(Theme.appName)
         }
         .menuBarExtraStyle(.window)
@@ -23,7 +23,7 @@ struct handsfreeApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         Permissions.shared.startPolling()
-        DictationController.shared.bootstrap()
+        SessionController.shared.bootstrap()
         if !AppSettings.shared.onboardingDone {
             OnboardingWindow.shared.show()
         }

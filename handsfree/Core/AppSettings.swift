@@ -1,3 +1,4 @@
+import CleanupKit
 import Foundation
 import Observation
 
@@ -55,10 +56,8 @@ nonisolated enum TriggerKey: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-nonisolated enum CleanupMode: String, CaseIterable, Identifiable, Sendable {
-    case smart, light, raw
-
-    var id: String { rawValue }
+nonisolated extension CleanupMode: @retroactive Identifiable {
+    public var id: String { rawValue }
 
     var label: String {
         switch self {
@@ -70,9 +69,9 @@ nonisolated enum CleanupMode: String, CaseIterable, Identifiable, Sendable {
 
     var summary: String {
         switch self {
-        case .smart: "Removes fillers, applies self-corrections and fixes punctuation with the on-device model."
-        case .light: "Removes fillers and applies your dictionary. No language model."
-        case .raw: "Inserts exactly what the speech engine heard."
+        case .smart: "Rules first, then the on-device model for self-corrections, lists and run-on sentences."
+        case .light: "Fillers, repeated words, spoken punctuation and your dictionary. No language model."
+        case .raw: "Exactly what the speech engine heard, apart from spoken commands like “new line”."
         }
     }
 }
@@ -115,6 +114,10 @@ final class AppSettings {
     var onboardingDone: Bool {
         didSet { defaults.set(onboardingDone, forKey: Key.onboardingDone) }
     }
+    /// Repeats that are meant ("very very") and must never be collapsed.
+    var repeatAllowlist: [String] {
+        didSet { defaults.set(repeatAllowlist, forKey: Key.repeatAllowlist) }
+    }
     var dictionary: [DictionaryEntry] {
         didSet {
             if let data = try? JSONEncoder().encode(dictionary) {
@@ -133,6 +136,7 @@ final class AppSettings {
         static let sounds = "soundsEnabled"
         static let onboardingDone = "onboardingDone"
         static let dictionary = "dictionary"
+        static let repeatAllowlist = "repeatAllowlist"
     }
 
     private init() {
@@ -145,6 +149,7 @@ final class AppSettings {
         cleanupMode = d.string(forKey: Key.cleanupMode).flatMap(CleanupMode.init) ?? .smart
         soundsEnabled = d.object(forKey: Key.sounds) as? Bool ?? true
         onboardingDone = d.bool(forKey: Key.onboardingDone)
+        repeatAllowlist = d.stringArray(forKey: Key.repeatAllowlist) ?? RepeatRule.defaultAllowlist
         dictionary = d.data(forKey: Key.dictionary)
             .flatMap { try? JSONDecoder().decode([DictionaryEntry].self, from: $0) } ?? []
     }

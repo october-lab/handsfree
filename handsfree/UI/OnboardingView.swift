@@ -1,4 +1,6 @@
 import AppKit
+import CleanupAI
+import CleanupKit
 import SwiftUI
 
 /// Hosts onboarding in a plain window, since a menu bar app has no main window of its own.
@@ -35,7 +37,7 @@ struct OnboardingView: View {
 
     @Bindable private var settings = AppSettings.shared
     private let permissions = Permissions.shared
-    private let controller = DictationController.shared
+    private let controller = SessionController.shared
 
     @State private var step = 0
     @State private var practiceText = ""
@@ -178,7 +180,7 @@ struct OnboardingView: View {
             card {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Smart cleanup").fontWeight(.semibold)
-                    ModelStatusText(availability: controller.cleaner.availability)
+                    ModelStatusText(availability: FoundationModelsCleaner.availability)
                 }
             }
         }

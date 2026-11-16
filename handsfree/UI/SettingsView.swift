@@ -1,3 +1,5 @@
+import CleanupAI
+import CleanupKit
 import SwiftUI
 
 struct SettingsView: View {
@@ -63,7 +65,7 @@ struct SettingsView: View {
 
 private struct GeneralPane: View {
     @Bindable private var settings = AppSettings.shared
-    private let controller = DictationController.shared
+    private let controller = SessionController.shared
 
     @State private var testResult: Date?
 
@@ -191,7 +193,7 @@ private struct SettingRow<Content: View>: View {
 
 private struct CleanupPane: View {
     @Bindable private var settings = AppSettings.shared
-    private let controller = DictationController.shared
+    private let controller = SessionController.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -213,7 +215,7 @@ private struct CleanupPane: View {
 
             Divider()
             SectionLabel("On-device model")
-            ModelStatusText(availability: controller.cleaner.availability)
+            ModelStatusText(availability: FoundationModelsCleaner.availability)
 
             Divider()
             SectionLabel("App-aware tone")
@@ -304,7 +306,7 @@ private struct PermissionsPane: View {
 // MARK: - About
 
 private struct AboutPane: View {
-    private let controller = DictationController.shared
+    private let controller = SessionController.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {

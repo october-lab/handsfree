@@ -1,19 +1,23 @@
 import AppKit
+import CleanupAI
+import CleanupKit
 import Foundation
 import Observation
+import os
 
-/// Owns the dictation state machine and tells each module when to start, stop or cancel.
+/// Owns the dictation state machine and is the only thing that starts or stops other modules.
 ///
 /// Only Idle accepts a double-tap, only Listening accepts the stop tap, and Esc cancels
-/// from Listening or Processing.
+/// from Listening or Processing. Lives on the main actor because it drives the UI.
 @Observable
-final class DictationController {
-    static let shared = DictationController()
+final class SessionController {
+    static let shared = SessionController()
 
     enum State {
         case idle
         case listening
         case processing
+        case inserting
     }
 
     private(set) var state: State = .idle
@@ -24,7 +28,6 @@ final class DictationController {
     private(set) var gestureTestDetectedAt: Date?
 
     let speech = AppleSpeechEngine()
-    let cleaner = FoundationModelsCleaner()
 
     @ObservationIgnored private let settings = AppSettings.shared
     @ObservationIgnored private let permissions = Permissions.shared
@@ -32,6 +35,7 @@ final class DictationController {
     @ObservationIgnored private let hotkey = HotkeyMonitor()
     @ObservationIgnored private let audio = AudioCapture()
     @ObservationIgnored private let inserter = TextInserter()
+    @ObservationIgnored private let log = Logger(subsystem: "com.divya.handsfree", category: "session")
 
     @ObservationIgnored private var sessionID = 0
     @ObservationIgnored private var startedAt = Date.distantPast
@@ -40,11 +44,17 @@ final class DictationController {
     @ObservationIgnored private var pipelineTask: Task<Void, Never>?
     @ObservationIgnored private var maxDurationTask: Task<Void, Never>?
 
+    // Cleanup for the running dictation: phrases are cleaned while the user is still talking.
+    @ObservationIgnored private var queue: SentenceQueue?
+    @ObservationIgnored private var phrases: AsyncStream<String>.Continuation?
+    @ObservationIgnored private var feeder: Task<Void, Never>?
+    @ObservationIgnored private var context = AppContext(appName: nil, bundleID: nil, mode: .standard)
+
     /// A stop tap this soon after starting is the tail of the double-tap, not a real stop.
     private static let minimumListening: TimeInterval = 0.4
     private static let cooldown: TimeInterval = 0.3
-    /// Above this, cleanup would outgrow the on-device model's context window.
-    private static let maxWordsForModel = 350
+    /// Longest the stop tap waits for transcription and cleanup still in flight.
+    private static let stopBudget: Duration = .milliseconds(1500)
 
     private init() {}
 
@@ -53,7 +63,8 @@ final class DictationController {
             self?.handle(event)
         }
         hotkey.shouldSwallowEscape = { [weak self] in
-            self?.state != .idle && self != nil
+            guard let self else { return false }
+            return self.state != .idle
         }
         hotkey.start()
         hud.model.onAction = { [weak self] action in
@@ -84,7 +95,7 @@ final class DictationController {
                 stop()
             }
         case .escape:
-            if state != .idle {
+            if state == .listening || state == .processing {
                 cancel()
             }
         }
@@ -94,7 +105,7 @@ final class DictationController {
         switch state {
         case .idle: start()
         case .listening: stop()
-        case .processing: break
+        case .processing, .inserting: break
         }
     }
 
@@ -102,26 +113,7 @@ final class DictationController {
 
     func start() {
         guard state == .idle, ProcessInfo.processInfo.systemUptime >= cooldownUntil else { return }
-
-        guard permissions.microphone else {
-            hud.showError("Microphone access is needed", action: .openMicrophone)
-            return
-        }
-        switch speech.status {
-        case .ready, .unknown:
-            break
-        case .needsDownload:
-            // Fetch it now so the next double-tap works, and say why this one didn't.
-            Task { try? await speech.downloadModel() }
-            hud.showError("Downloading the speech model. Try again shortly", action: .openSetup)
-            return
-        case .downloading:
-            hud.showError("Still downloading the speech model", action: .openSetup)
-            return
-        case .unsupported:
-            hud.showError("Speech recognition isn't available for your language")
-            return
-        }
+        guard checkReady() else { return }
 
         sessionID += 1
         let id = sessionID
@@ -130,22 +122,22 @@ final class DictationController {
         playSound("Tink")
         hud.showListening(triggerSymbol: settings.triggerKey.symbol)
 
-        if settings.cleanupMode == .smart {
-            cleaner.prewarm(tone: ContextProvider.current().tone)
-        }
-
+        let phrases = startCleanup()
         let hints = settings.dictionary.map(\.replacement).filter { !$0.isEmpty }
+        let hud = hud
         startTask = Task { [weak self] in
             guard let self else { return false }
             do {
-                let input = try await self.speech.start(contextualStrings: hints) { [weak self] text in
-                    self?.hud.model.transcript = text
-                }
+                let input = try await self.speech.start(
+                    contextualStrings: hints,
+                    onPartial: { hud.model.transcript = $0 },
+                    onFinal: { phrases.yield($0) }
+                )
                 guard id == self.sessionID else {
                     await self.speech.cancel()
                     return false
                 }
-                try self.audio.start(targetFormat: input.format, onBuffer: input.feed) { [hud = self.hud] level in
+                try self.audio.start(targetFormat: input.format, onBuffer: input.feed) { level in
                     Task { @MainActor in hud.pushLevel(level) }
                 }
                 return true
@@ -166,6 +158,58 @@ final class DictationController {
         }
     }
 
+    private func checkReady() -> Bool {
+        guard permissions.microphone else {
+            hud.showError("Microphone access is needed", action: .openMicrophone)
+            return false
+        }
+        switch speech.status {
+        case .ready, .unknown:
+            return true
+        case .needsDownload:
+            // Fetch it now so the next double-tap works, and say why this one didn't.
+            Task { try? await speech.downloadModel() }
+            hud.showError("Downloading the speech model. Try again shortly", action: .openSetup)
+        case .downloading:
+            hud.showError("Still downloading the speech model", action: .openSetup)
+        case .unsupported:
+            hud.showError("Speech recognition isn't available for your language")
+        }
+        return false
+    }
+
+    /// Sets up the sentence queue for this dictation and returns where final phrases go.
+    private func startCleanup() -> AsyncStream<String>.Continuation {
+        let context = ContextProvider.current()
+        self.context = context
+        let mode = settings.cleanupMode
+
+        var cleaner: FoundationModelsCleaner?
+        if mode == .smart, context.mode != .code, FoundationModelsCleaner.isAvailable {
+            let model = FoundationModelsCleaner(tone: Tone(context: context.mode))
+            Task { await model.prewarm() }
+            cleaner = model
+        }
+        let config = SentenceQueue.Config(
+            mode: mode,
+            context: context.mode,
+            allowlist: settings.repeatAllowlist,
+            dictionary: settings.dictionary.map { Replacement(heard: $0.heard, replacement: $0.replacement) }
+        )
+        let queue = SentenceQueue(config: config, ai: cleaner)
+        self.queue = queue
+
+        // One consumer keeps the phrases in the order the engine produced them.
+        let (stream, continuation) = AsyncStream<String>.makeStream()
+        feeder = Task {
+            for await phrase in stream {
+                await queue.enqueue(phrase)
+            }
+        }
+        phrases = continuation
+        return continuation
+    }
+
     // MARK: Stop
 
     func stop() {
@@ -178,6 +222,7 @@ final class DictationController {
 
         let id = sessionID
         let pendingStart = startTask
+        let stoppedAt = ContinuousClock.now
         pipelineTask = Task { [weak self] in
             guard let self else { return }
             // If the stop tap beat the engine's start-up, let that finish first.
@@ -198,60 +243,67 @@ final class DictationController {
                 return
             }
 
-            let context = ContextProvider.current()
-            let text = await self.cleanUp(raw, context: context)
+            let text = await self.finishCleanup(stoppedAt: stoppedAt)
             guard id == self.sessionID else { return }
-
-            let result = await self.inserter.insert(text)
-            switch result {
-            case .inserted:
-                self.lastDictation = LastDictation(text: text, appName: context.appName, date: Date(), inserted: true)
-                self.hud.showInserted()
-            case .copiedOnly(let reason):
-                self.lastDictation = LastDictation(text: text, appName: context.appName, date: Date(), inserted: false)
-                self.hud.showError(
-                    "Copied to clipboard. Paste with ⌘V",
-                    action: reason == .noAccessibility ? .fixAccessibility : nil
-                )
+            guard !text.isEmpty else {
+                self.hud.showNotice("Nothing to insert")
+                self.finishSession()
+                return
             }
+            await self.insert(text)
             self.finishSession()
         }
     }
 
-    /// Rule-based pass and dictionary first, then the model with the front app's tone.
-    private func cleanUp(_ raw: String, context: AppContext) async -> String {
-        switch settings.cleanupMode {
-        case .raw:
-            return raw
-        case .light:
-            return RuleBasedCleaner.clean(raw, dictionary: settings.dictionary)
-        case .smart:
-            let base = RuleBasedCleaner.clean(raw, dictionary: settings.dictionary)
-            let words = RuleBasedCleaner.wordCount(base)
-            guard context.tone != .verbatim, cleaner.isAvailable, (4...Self.maxWordsForModel).contains(words) else {
-                return base
-            }
-            let timeout = Self.cleanupTimeout(words: words)
-            guard let cleaned = await cleaner.clean(base, tone: context.tone, timeout: timeout) else {
-                return base
-            }
-            return RuleBasedCleaner.applyDictionary(settings.dictionary, to: cleaned)
+    /// Flushes the last phrases into the queue and waits for it, within the stop budget.
+    private func finishCleanup(stoppedAt: ContinuousClock.Instant) async -> String {
+        phrases?.finish()
+        await feeder?.value
+        guard let queue else { return "" }
+
+        let remaining = Self.stopBudget - (ContinuousClock.now - stoppedAt)
+        let text = await queue.finish(maxWait: max(remaining, .milliseconds(200)))
+
+        // Timing only. Transcript text is never logged.
+        let elapsed = ContinuousClock.now - stoppedAt
+        let milliseconds = Int(elapsed.components.seconds * 1000 + elapsed.components.attoseconds / 1_000_000_000_000_000)
+        log.info("stop tap to text ready: \(milliseconds) ms")
+        #if DEBUG
+        let rejections = await queue.rejections
+        if !rejections.isEmpty {
+            log.debug("model results rejected: \(rejections.joined(separator: ", "))")
         }
+        #endif
+        return text.trimmingCharacters(in: .whitespaces)
     }
 
-    /// 1.5 s for a sentence, growing with length because the model writes the text back out.
-    static func cleanupTimeout(words: Int) -> TimeInterval {
-        min(1.5 + Double(words) * 0.04, 6)
+    private func insert(_ text: String) async {
+        state = .inserting
+        let appName = ContextProvider.current().appName
+        switch await inserter.insert(text) {
+        case .inserted:
+            lastDictation = LastDictation(text: text, appName: appName, date: Date(), inserted: true)
+            hud.showInserted()
+        case .copiedOnly(let reason):
+            lastDictation = LastDictation(text: text, appName: appName, date: Date(), inserted: false)
+            hud.showError(
+                "Copied to clipboard. Paste with ⌘V",
+                action: reason == .noAccessibility ? .fixAccessibility : nil
+            )
+        }
     }
 
     // MARK: Cancel and finish
 
     func cancel() {
-        guard state != .idle else { return }
+        guard state == .listening || state == .processing else { return }
         sessionID += 1
         maxDurationTask?.cancel()
         pipelineTask?.cancel()
         audio.stop()
+        if let queue {
+            Task { await queue.cancel() }
+        }
         Task { await speech.cancel() }
         hud.hide()
         finishSession()
@@ -267,6 +319,10 @@ final class DictationController {
     private func finishSession() {
         state = .idle
         startTask = nil
+        phrases?.finish()
+        phrases = nil
+        feeder = nil
+        queue = nil
         hotkey.resetGesture()
         cooldownUntil = ProcessInfo.processInfo.systemUptime + Self.cooldown
     }

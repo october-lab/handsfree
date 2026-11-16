@@ -1,8 +1,10 @@
+import CleanupAI
+import CleanupKit
 import SwiftUI
 
 struct MenuPopoverView: View {
     @Bindable private var settings = AppSettings.shared
-    private let controller = DictationController.shared
+    private let controller = SessionController.shared
     private let permissions = Permissions.shared
 
     @Environment(\.dismiss) private var dismiss
@@ -63,7 +65,7 @@ struct MenuPopoverView: View {
             )
         }
         .buttonStyle(.plain)
-        .disabled(controller.state == .processing)
+        .disabled(controller.state == .processing || controller.state == .inserting)
     }
 
     private var hint: some View {
@@ -172,7 +174,7 @@ struct MenuPopoverView: View {
         switch controller.state {
         case .idle: return "Start dictation"
         case .listening: return "Stop and insert"
-        case .processing: return "Cleaning up…"
+        case .processing, .inserting: return "Cleaning up…"
         }
     }
 
@@ -181,7 +183,7 @@ struct MenuPopoverView: View {
         switch controller.state {
         case .idle: return "Ready"
         case .listening: return "Listening"
-        case .processing: return "Cleaning up"
+        case .processing, .inserting: return "Cleaning up"
         }
     }
 

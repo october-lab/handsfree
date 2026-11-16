@@ -32,12 +32,17 @@ nonisolated struct SpeechSessionInput: @unchecked Sendable {
 
 /// The speech-to-text step. Kept behind a protocol so another engine (WhisperKit, say)
 /// can replace Apple's without touching the session controller.
-protocol SpeechEngine: AnyObject {
+protocol TranscriptionEngine: AnyObject {
     var status: SpeechModelStatus { get }
     var localeIdentifier: String? { get }
     func prepare() async
     func downloadModel() async throws
-    func start(contextualStrings: [String], onPartial: @escaping (String) -> Void) async throws -> SpeechSessionInput
+    /// `onPartial` gets the whole live transcript; `onFinal` gets each phrase once, in order, when it settles.
+    func start(
+        contextualStrings: [String],
+        onPartial: @escaping (String) -> Void,
+        onFinal: @escaping (String) -> Void
+    ) async throws -> SpeechSessionInput
     func finish() async throws -> String
     func cancel() async
 }
@@ -45,7 +50,7 @@ protocol SpeechEngine: AnyObject {
 /// Apple's on-device SpeechAnalyzer. Prefers SpeechTranscriber and falls back to
 /// DictationTranscriber for locales the newer model doesn't cover.
 @Observable
-final class AppleSpeechEngine: SpeechEngine {
+final class AppleSpeechEngine: TranscriptionEngine {
     private enum ModuleKind {
         case speech, dictation
     }
@@ -75,6 +80,7 @@ final class AppleSpeechEngine: SpeechEngine {
     @ObservationIgnored private var finalized = ""
     @ObservationIgnored private var volatile = ""
     @ObservationIgnored private var onPartial: ((String) -> Void)?
+    @ObservationIgnored private var onFinal: ((String) -> Void)?
 
     // MARK: Setup
 
@@ -170,7 +176,11 @@ final class AppleSpeechEngine: SpeechEngine {
 
     // MARK: Session
 
-    func start(contextualStrings: [String], onPartial: @escaping (String) -> Void) async throws -> SpeechSessionInput {
+    func start(
+        contextualStrings: [String],
+        onPartial: @escaping (String) -> Void,
+        onFinal: @escaping (String) -> Void
+    ) async throws -> SpeechSessionInput {
         if status != .ready { await prepare() }
         guard status == .ready, let format else {
             throw status == .unsupported ? SpeechEngineError.unsupported : SpeechEngineError.notReady
@@ -192,6 +202,7 @@ final class AppleSpeechEngine: SpeechEngine {
         finalized = ""
         volatile = ""
         self.onPartial = onPartial
+        self.onFinal = onFinal
         self.analyzer = analyzer
         self.continuation = continuation
 
@@ -230,6 +241,10 @@ final class AppleSpeechEngine: SpeechEngine {
         defer { clearSession() }
         try await analyzer.finalizeAndFinishThroughEndOfInput()
         await resultsTask?.value
+        // Anything the analyzer never marked final still belongs to the dictation.
+        if volatile.contains(where: { !$0.isWhitespace }) {
+            onFinal?(volatile)
+        }
         return (finalized + volatile).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
@@ -246,12 +261,14 @@ final class AppleSpeechEngine: SpeechEngine {
         continuation = nil
         resultsTask = nil
         onPartial = nil
+        onFinal = nil
     }
 
     private func handle(text: String, isFinal: Bool) {
         if isFinal {
             finalized += text
             volatile = ""
+            onFinal?(text)
         } else {
             volatile = text
         }
