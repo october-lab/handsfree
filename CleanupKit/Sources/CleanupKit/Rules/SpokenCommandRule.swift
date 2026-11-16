@@ -64,17 +64,6 @@ struct SpokenCommandRule {
         }
     }
 
-    /// True when the whole text is one punctuation command ("question mark"), returning its mark.
-    static func loneMark(in tokens: [Token]) -> Character? {
-        for command in commands {
-            guard case .mark(let mark) = command.action, !command.ambiguous else { continue }
-            if tokens.count == command.words.count, tokens.map(\.lower) == command.words {
-                return mark
-            }
-        }
-        return nil
-    }
-
     private static func command(at index: Int, in tokens: [Token]) -> Command? {
         for command in commands {
             let end = index + command.words.count

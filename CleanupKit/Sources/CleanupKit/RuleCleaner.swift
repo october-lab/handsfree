@@ -1,6 +1,6 @@
 /// The instant, deterministic cleanup step. Runs on every sentence before any model is involved.
 ///
-/// Order: spoken commands → fillers → repeats → self-corrections → tidy → dictionary.
+/// Order: spoken commands → fillers → pause stops → repeats → self-corrections → tidy → dictionary.
 public enum RuleCleaner {
     public struct Options: Sendable {
         public var mode: CleanupMode
@@ -33,21 +33,12 @@ public enum RuleCleaner {
         /// The rules found something they would not touch; the model may do better.
         public var needsAI: Bool
         public var reasons: [String]
-        /// "scratch that" opened this text: the sentence before it should be dropped.
-        public var dropsPrevious = false
         /// A correction cue is still in the text, so a much shorter model output is expected.
         public var hadCue = false
-        /// The text is just a punctuation mark to attach to the sentence before it.
-        public var attachesToPrevious = false
     }
 
     public static func clean(_ text: String, options: Options = Options()) -> Result {
         var tokens = Token.tokenize(text)
-
-        // A phrase that is only "question mark" punctuates the sentence before it.
-        if let mark = SpokenCommandRule.loneMark(in: tokens) {
-            return Result(text: String(mark), needsAI: false, reasons: ["lone command"], attachesToPrevious: true)
-        }
 
         SpokenCommandRule().apply(&tokens)
 
@@ -60,6 +51,7 @@ public enum RuleCleaner {
         }
 
         FillerRule().apply(&tokens)
+        DanglingStopRule().apply(&tokens)
         RepeatRule(allowlist: options.allowlist).apply(&tokens)
         let correction = SelfCorrectionRule().apply(&tokens)
         TidyRule(capitaliseStart: options.capitaliseStart, addFinalStop: options.addFinalStop).apply(&tokens)
@@ -70,7 +62,6 @@ public enum RuleCleaner {
             text: Token.join(tokens),
             needsAI: !reasons.isEmpty,
             reasons: reasons,
-            dropsPrevious: correction.dropsPrevious,
             hadCue: correction.unresolved
         )
     }

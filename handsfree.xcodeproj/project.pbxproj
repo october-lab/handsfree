@@ -136,24 +136,6 @@
 		};
 /* End PBXSourcesBuildPhase section */
 
-/* Begin XCLocalSwiftPackageReference section */
-		5FC1EA0530AB7A0400137CCC /* XCLocalSwiftPackageReference "CleanupKit" */ = {
-			isa = XCLocalSwiftPackageReference;
-			relativePath = CleanupKit;
-		};
-/* End XCLocalSwiftPackageReference section */
-
-/* Begin XCSwiftPackageProductDependency section */
-		5FC1EA0330AB7A0400137CCC /* CleanupKit */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = CleanupKit;
-		};
-		5FC1EA0430AB7A0400137CCC /* CleanupAI */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = CleanupAI;
-		};
-/* End XCSwiftPackageProductDependency section */
-
 /* Begin XCBuildConfiguration section */
 		5F0D091A30AB7A0400137CCC /* Debug */ = {
 			isa = XCBuildConfiguration;
@@ -369,6 +351,24 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		5FC1EA0530AB7A0400137CCC /* XCLocalSwiftPackageReference "CleanupKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = CleanupKit;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		5FC1EA0330AB7A0400137CCC /* CleanupKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = CleanupKit;
+		};
+		5FC1EA0430AB7A0400137CCC /* CleanupAI */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = CleanupAI;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 5F0D090730AB7A0400137CCC /* Project object */;
 }

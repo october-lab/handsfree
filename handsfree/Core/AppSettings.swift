@@ -76,6 +76,21 @@ nonisolated extension CleanupMode: @retroactive Identifiable {
     }
 }
 
+/// Which Apple recogniser to use. A debug switch for comparing accuracy.
+nonisolated enum SpeechModelChoice: String, CaseIterable, Identifiable, Sendable {
+    case automatic, speechTranscriber, dictationTranscriber
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .automatic: "Automatic"
+        case .speechTranscriber: "SpeechTranscriber"
+        case .dictationTranscriber: "DictationTranscriber"
+        }
+    }
+}
+
 nonisolated struct DictionaryEntry: Codable, Identifiable, Hashable, Sendable {
     var id = UUID()
     var heard: String
@@ -114,6 +129,9 @@ final class AppSettings {
     var onboardingDone: Bool {
         didSet { defaults.set(onboardingDone, forKey: Key.onboardingDone) }
     }
+    var speechModelChoice: SpeechModelChoice {
+        didSet { defaults.set(speechModelChoice.rawValue, forKey: Key.speechModel) }
+    }
     /// Repeats that are meant ("very very") and must never be collapsed.
     var repeatAllowlist: [String] {
         didSet { defaults.set(repeatAllowlist, forKey: Key.repeatAllowlist) }
@@ -137,6 +155,7 @@ final class AppSettings {
         static let onboardingDone = "onboardingDone"
         static let dictionary = "dictionary"
         static let repeatAllowlist = "repeatAllowlist"
+        static let speechModel = "speechModelChoice"
     }
 
     private init() {
@@ -149,6 +168,7 @@ final class AppSettings {
         cleanupMode = d.string(forKey: Key.cleanupMode).flatMap(CleanupMode.init) ?? .smart
         soundsEnabled = d.object(forKey: Key.sounds) as? Bool ?? true
         onboardingDone = d.bool(forKey: Key.onboardingDone)
+        speechModelChoice = d.string(forKey: Key.speechModel).flatMap(SpeechModelChoice.init) ?? .automatic
         repeatAllowlist = d.stringArray(forKey: Key.repeatAllowlist) ?? RepeatRule.defaultAllowlist
         dictionary = d.data(forKey: Key.dictionary)
             .flatMap { try? JSONDecoder().decode([DictionaryEntry].self, from: $0) } ?? []

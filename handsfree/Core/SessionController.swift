@@ -22,6 +22,8 @@ final class SessionController {
 
     private(set) var state: State = .idle
     private(set) var lastDictation: LastDictation?
+    /// What happened in the last dictation, for the debug view. Never contains transcript text.
+    private(set) var lastLog: DictationLog?
 
     /// Settings' "try it" box: while armed, the next double-tap is reported instead of dictating.
     var gestureTestArmed = false
@@ -44,18 +46,14 @@ final class SessionController {
     @ObservationIgnored private var pipelineTask: Task<Void, Never>?
     @ObservationIgnored private var maxDurationTask: Task<Void, Never>?
 
-    // Cleanup for the running dictation: phrases are cleaned while the user is still talking.
-    @ObservationIgnored private var queue: SentenceQueue?
-    @ObservationIgnored private var phrases: AsyncStream<String>.Continuation?
-    @ObservationIgnored private var feeder: Task<Void, Never>?
+    // Cleanup for the running dictation. The model is prewarmed while the user talks.
+    @ObservationIgnored private var cleaner: FoundationModelsCleaner?
+    @ObservationIgnored private var cleanupConfig = TextCleanup.Config()
     @ObservationIgnored private var context = AppContext(appName: nil, bundleID: nil, mode: .standard)
 
     /// A stop tap this soon after starting is the tail of the double-tap, not a real stop.
     private static let minimumListening: TimeInterval = 0.4
     private static let cooldown: TimeInterval = 0.3
-    /// Longest the stop tap waits for transcription and cleanup still in flight.
-    private static let stopBudget: Duration = .milliseconds(1500)
-
     private init() {}
 
     func bootstrap() {
@@ -122,7 +120,7 @@ final class SessionController {
         playSound("Tink")
         hud.showListening(triggerSymbol: settings.triggerKey.symbol)
 
-        let phrases = startCleanup()
+        prepareCleanup()
         let hints = settings.dictionary.map(\.replacement).filter { !$0.isEmpty }
         let hud = hud
         startTask = Task { [weak self] in
@@ -131,7 +129,7 @@ final class SessionController {
                 let input = try await self.speech.start(
                     contextualStrings: hints,
                     onPartial: { hud.model.transcript = $0 },
-                    onFinal: { phrases.yield($0) }
+                    onFinal: { _ in }
                 )
                 guard id == self.sessionID else {
                     await self.speech.cancel()
@@ -178,36 +176,24 @@ final class SessionController {
         return false
     }
 
-    /// Sets up the sentence queue for this dictation and returns where final phrases go.
-    private func startCleanup() -> AsyncStream<String>.Continuation {
+    /// Reads the app in front and warms up the model, so cleanup is ready by the stop tap.
+    private func prepareCleanup() {
         let context = ContextProvider.current()
         self.context = context
         let mode = settings.cleanupMode
 
-        var cleaner: FoundationModelsCleaner?
+        cleaner = nil
         if mode == .smart, context.mode != .code, FoundationModelsCleaner.isAvailable {
             let model = FoundationModelsCleaner(tone: Tone(context: context.mode))
             Task { await model.prewarm() }
             cleaner = model
         }
-        let config = SentenceQueue.Config(
+        cleanupConfig = TextCleanup.Config(
             mode: mode,
             context: context.mode,
             allowlist: settings.repeatAllowlist,
             dictionary: settings.dictionary.map { Replacement(heard: $0.heard, replacement: $0.replacement) }
         )
-        let queue = SentenceQueue(config: config, ai: cleaner)
-        self.queue = queue
-
-        // One consumer keeps the phrases in the order the engine produced them.
-        let (stream, continuation) = AsyncStream<String>.makeStream()
-        feeder = Task {
-            for await phrase in stream {
-                await queue.enqueue(phrase)
-            }
-        }
-        phrases = continuation
-        return continuation
     }
 
     // MARK: Stop
@@ -243,8 +229,8 @@ final class SessionController {
                 return
             }
 
-            let text = await self.finishCleanup(stoppedAt: stoppedAt)
-            guard id == self.sessionID else { return }
+            let text = await self.cleanUp(raw, stoppedAt: stoppedAt)
+            guard id == self.sessionID, !Task.isCancelled else { return }
             guard !text.isEmpty else {
                 self.hud.showNotice("Nothing to insert")
                 self.finishSession()
@@ -255,26 +241,26 @@ final class SessionController {
         }
     }
 
-    /// Flushes the last phrases into the queue and waits for it, within the stop budget.
-    private func finishCleanup(stoppedAt: ContinuousClock.Instant) async -> String {
-        phrases?.finish()
-        await feeder?.value
-        guard let queue else { return "" }
+    /// Rules, then one model pass over the whole text. Records what happened for the debug log.
+    private func cleanUp(_ raw: String, stoppedAt: ContinuousClock.Instant) async -> String {
+        let (text, report) = await TextCleanup.clean(raw, config: cleanupConfig, ai: cleaner)
 
-        let remaining = Self.stopBudget - (ContinuousClock.now - stoppedAt)
-        let text = await queue.finish(maxWait: max(remaining, .milliseconds(200)))
-
-        // Timing only. Transcript text is never logged.
         let elapsed = ContinuousClock.now - stoppedAt
-        let milliseconds = Int(elapsed.components.seconds * 1000 + elapsed.components.attoseconds / 1_000_000_000_000_000)
-        log.info("stop tap to text ready: \(milliseconds) ms")
-        #if DEBUG
-        let rejections = await queue.rejections
-        if !rejections.isEmpty {
-            log.debug("model results rejected: \(rejections.joined(separator: ", "))")
-        }
-        #endif
-        return text.trimmingCharacters(in: .whitespaces)
+        let entry = DictationLog(
+            date: Date(),
+            locale: speech.localeIdentifier ?? "unknown",
+            speechModel: speech.modelName ?? "unknown",
+            cleanupMode: cleanupConfig.mode.rawValue,
+            contextMode: context.mode.rawValue,
+            words: report.words,
+            reasons: report.reasons,
+            aiOutcome: report.summary,
+            stopToReadyMilliseconds: Int(elapsed / .milliseconds(1))
+        )
+        lastLog = entry
+        // Settings and timings only. Transcript text is never logged.
+        log.info("\(entry.oneLine, privacy: .public)")
+        return text
     }
 
     private func insert(_ text: String) async {
@@ -301,9 +287,6 @@ final class SessionController {
         maxDurationTask?.cancel()
         pipelineTask?.cancel()
         audio.stop()
-        if let queue {
-            Task { await queue.cancel() }
-        }
         Task { await speech.cancel() }
         hud.hide()
         finishSession()
@@ -319,10 +302,7 @@ final class SessionController {
     private func finishSession() {
         state = .idle
         startTask = nil
-        phrases?.finish()
-        phrases = nil
-        feeder = nil
-        queue = nil
+        cleaner = nil
         hotkey.resetGesture()
         cooldownUntil = ProcessInfo.processInfo.systemUptime + Self.cooldown
     }

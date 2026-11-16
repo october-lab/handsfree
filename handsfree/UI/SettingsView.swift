@@ -307,6 +307,7 @@ private struct PermissionsPane: View {
 
 private struct AboutPane: View {
     private let controller = SessionController.shared
+    @Bindable private var settings = AppSettings.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -323,7 +324,63 @@ private struct AboutPane: View {
             Button("Run setup again") {
                 OnboardingWindow.shared.show()
             }
+            #if DEBUG
+            Divider()
+            debugSection
+            #endif
         }
         .font(.system(size: 13))
     }
+
+    #if DEBUG
+    /// Debug builds only: compare the two recognisers and see how the last dictation was handled.
+    private var debugSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionLabel("Debug")
+            Picker("Recogniser", selection: $settings.speechModelChoice) {
+                ForEach(SpeechModelChoice.allCases) { choice in
+                    Text(choice.label).tag(choice)
+                }
+            }
+            .frame(width: 320)
+            .onChange(of: settings.speechModelChoice) {
+                Task {
+                    await controller.speech.reset()
+                    await controller.speech.prepare()
+                    if controller.speech.status == .needsDownload {
+                        try? await controller.speech.downloadModel()
+                    }
+                }
+            }
+            Text("In use: \(controller.speech.modelName ?? "none available for this choice")")
+                .foregroundStyle(.secondary)
+
+            SectionLabel("Last dictation")
+            if let log = controller.lastLog {
+                VStack(alignment: .leading, spacing: 4) {
+                    logRow("Locale", log.locale)
+                    logRow("Recogniser", log.speechModel)
+                    logRow("Mode", "\(log.cleanupMode) / \(log.contextMode)")
+                    logRow("Words", "\(log.words)")
+                    logRow("Flags", log.reasons.isEmpty ? "none" : log.reasons.joined(separator: ", "))
+                    logRow("Model", log.aiOutcome)
+                    logRow("Stop to ready", "\(log.stopToReadyMilliseconds) ms")
+                }
+                .textSelection(.enabled)
+            } else {
+                Text("Nothing yet. Dictate once and come back.")
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func logRow(_ title: String, _ value: String) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(title)
+                .foregroundStyle(.secondary)
+                .frame(width: 110, alignment: .leading)
+            Text(value)
+        }
+    }
+    #endif
 }

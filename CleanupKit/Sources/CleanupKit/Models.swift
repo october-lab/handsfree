@@ -45,30 +45,18 @@ public struct Replacement: Sendable, Equatable {
     }
 }
 
-/// Structured result from the language model for one sentence.
-public struct AIOutput: Sendable, Equatable {
-    public enum Kind: Sendable, Equatable {
-        case plain
-        case bulletList
-        case numberedList
-    }
-
-    public var kind: Kind
-    /// The cleaned sentence for `plain`; the lead-in before the items for a list (may be empty).
-    public var text: String
-    public var items: [String]
-
-    public init(kind: Kind, text: String, items: [String] = []) {
-        self.kind = kind
-        self.text = text
-        self.items = items
-    }
+/// Why a model call produced nothing usable.
+public enum TextAIError: Error, Sendable {
+    case unavailable
+    /// The text did not fit the model's context window.
+    case contextOverflow
 }
 
 /// The model-backed cleanup step. Kept behind a protocol so another model can replace it.
-public protocol SentenceAICleaner: Sendable {
-    /// Loads the model so the first sentence doesn't pay for it.
+public protocol TextAICleaner: Sendable {
+    /// Loads the model so the call after the stop tap doesn't pay for it.
     func prewarm() async
-    /// Cleans one sentence. `previous` is the cleaned sentence before it, for context only.
-    func clean(sentence: String, previous: String?) async throws -> AIOutput
+    /// Cleans one piece of dictated text. `previous` is the cleaned sentence before it, for context only.
+    /// List items come back on their own lines, starting with "- " or "1. ".
+    func clean(text: String, previous: String?) async throws -> String
 }

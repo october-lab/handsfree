@@ -35,6 +35,8 @@ nonisolated struct SpeechSessionInput: @unchecked Sendable {
 protocol TranscriptionEngine: AnyObject {
     var status: SpeechModelStatus { get }
     var localeIdentifier: String? { get }
+    /// Name of the recogniser in use, for the debug log.
+    var modelName: String? { get }
     func prepare() async
     func downloadModel() async throws
     /// `onPartial` gets the whole live transcript; `onFinal` gets each phrase once, in order, when it settles.
@@ -69,6 +71,24 @@ final class AppleSpeechEngine: TranscriptionEngine {
 
     private(set) var status: SpeechModelStatus = .unknown
     private(set) var localeIdentifier: String?
+
+    var modelName: String? {
+        switch kind {
+        case .speech: "SpeechTranscriber"
+        case .dictation: "DictationTranscriber"
+        case nil: nil
+        }
+    }
+
+    /// Forget the chosen recogniser so the next `prepare()` picks again (after the debug switch changes).
+    func reset() async {
+        await cancel()
+        kind = nil
+        locale = nil
+        format = nil
+        localeIdentifier = nil
+        status = .unknown
+    }
 
     @ObservationIgnored private var kind: ModuleKind?
     @ObservationIgnored private var locale: Locale?
@@ -136,8 +156,10 @@ final class AppleSpeechEngine: TranscriptionEngine {
     }
 
     private func resolveLocale() async {
+        // The Mac's own language first (en-IN, say), US English only as a last resort.
         let candidates = [Locale.current, Locale(identifier: "en-US")]
-        if SpeechTranscriber.isAvailable {
+        let choice = AppSettings.shared.speechModelChoice
+        if choice != .dictationTranscriber, SpeechTranscriber.isAvailable {
             for candidate in candidates {
                 if let match = await SpeechTranscriber.supportedLocale(equivalentTo: candidate) {
                     set(kind: .speech, locale: match)
@@ -145,6 +167,7 @@ final class AppleSpeechEngine: TranscriptionEngine {
                 }
             }
         }
+        guard choice != .speechTranscriber else { return }
         for candidate in candidates {
             if let match = await DictationTranscriber.supportedLocale(equivalentTo: candidate) {
                 set(kind: .dictation, locale: match)

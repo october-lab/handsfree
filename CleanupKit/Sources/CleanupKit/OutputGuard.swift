@@ -17,7 +17,7 @@ public enum OutputGuard {
     /// - Parameters:
     ///   - input: the rule-cleaned sentence given to the model.
     ///   - output: the model's text (list items joined with spaces).
-    ///   - hadCue: a correction cue was present, so a much shorter result is expected.
+    ///   - hadCue: a correction cue was present, so a shorter result is expected.
     public static func check(input: String, output: String, hadCue: Bool, outputIsList: Bool = false) -> Rejection? {
         let inputTokens = Token.tokenize(input).filter(\.isWord)
         let outputTokens = Token.tokenize(output).filter(\.isWord)
@@ -31,17 +31,24 @@ public enum OutputGuard {
             return .droppedProtected
         }
 
+        // A recognition slip may be swapped for the similar-sounding word that was meant.
+        // New numbers and new names are never allowed.
+        let dropped = inputWords.subtracting(outputWords)
         let added = outputWords.subtracting(inputWords).filter { word in
-            !Lexicon.functionWords.contains(word) && !word.isEmpty
+            guard !word.isEmpty, !Lexicon.functionWords.contains(word), !AITriggers.ordinals.contains(word) else {
+                return false
+            }
+            if Lexicon.hasDigit(word) { return true }
+            return !dropped.contains { soundsAlike($0, word) }
         }
-        if !added.isEmpty {
+        if !added.isEmpty || addsName(outputTokens, inputWords: inputWords) {
             return .addedWords
         }
 
-        if !hadCue, !outputIsList {
+        if !outputIsList {
             let before = Double(inputTokens.count)
             let after = Double(outputTokens.count)
-            if abs(after - before) > before * 0.4 {
+            if abs(after - before) > before * (hadCue ? 0.6 : 0.4) {
                 return .lengthChanged
             }
         }
@@ -68,9 +75,48 @@ public enum OutputGuard {
 
             // "number 1 … number 2" becomes list numbering, which the assembler adds back.
             if outputIsList, isNumber, index > 0, listMarkers.contains(tokens[index - 1].lower) { continue }
+            // "2nd" becomes the "2." of the list.
+            if outputIsList, AITriggers.ordinals.contains(token.lower) { continue }
             protected.append(normalize(core))
         }
         return protected
+    }
+
+    /// A capitalised word in the middle of a sentence that the speaker never said.
+    private static func addsName(_ tokens: [Token], inputWords: Set<String>) -> Bool {
+        var atSentenceStart = true
+        for token in tokens {
+            defer { atSentenceStart = token.endsSentence }
+            guard !atSentenceStart, let first = token.core.first, first.isUppercase else { continue }
+            let lower = token.lower
+            if lower == "i" || lower.hasPrefix("i'") || lower.hasPrefix("i’") { continue }
+            if !inputWords.contains(normalize(token.core)) { return true }
+        }
+        return false
+    }
+
+    /// Close enough in spelling to be the same spoken word misheard ("coma" / "comma").
+    static func soundsAlike(_ a: String, _ b: String) -> Bool {
+        let shorter = min(a.count, b.count)
+        guard shorter >= 2 else { return false }
+        if editDistance(a, b) <= max(1, shorter / 3) { return true }
+        return shorter >= 4 && a.prefix(2) == b.prefix(2) && abs(a.count - b.count) <= 3
+    }
+
+    private static func editDistance(_ first: String, _ second: String) -> Int {
+        let a = Array(first), b = Array(second)
+        guard !a.isEmpty, !b.isEmpty else { return max(a.count, b.count) }
+        var row = Array(0...b.count)
+        for i in 1...a.count {
+            var diagonal = row[0]
+            row[0] = i
+            for j in 1...b.count {
+                let above = row[j]
+                row[j] = min(above + 1, row[j - 1] + 1, diagonal + (a[i - 1] == b[j - 1] ? 0 : 1))
+                diagonal = above
+            }
+        }
+        return row[b.count]
     }
 
     private static func normalize(_ word: String) -> String {

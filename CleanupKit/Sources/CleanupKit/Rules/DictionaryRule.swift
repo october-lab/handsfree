@@ -24,7 +24,10 @@ struct DictionaryRule {
 /// Decides whether a sentence is worth sending to the language model.
 struct AITriggers {
     private static let softFillers: Set<String> = ["like", "basically", "literally"]
-    private static let listOpeners: Set<String> = ["first", "firstly", "second", "secondly", "third", "thirdly"]
+    static let ordinals: Set<String> = [
+        "first", "firstly", "1st", "second", "secondly", "2nd", "third", "thirdly", "3rd",
+        "fourth", "4th", "fifth", "5th",
+    ]
 
     static func reasons(for tokens: [Token], unresolvedCue: Bool) -> [String] {
         var reasons: [String] = []
@@ -32,9 +35,7 @@ struct AITriggers {
             reasons.append("unresolved correction cue")
         }
         let words = tokens.filter(\.isWord)
-        let lowers = words.map(\.lower)
-
-        if hasListMarkers(lowers) {
+        if hasListMarkers(words) {
             reasons.append("list markers")
         }
         if words.count > 25, !words.dropLast().contains(where: { !$0.trail.isEmpty }) {
@@ -46,18 +47,29 @@ struct AITriggers {
         return reasons
     }
 
-    private static func hasListMarkers(_ lowers: [String]) -> Bool {
+    private static func hasListMarkers(_ words: [Token]) -> Bool {
+        let lowers = words.map(\.lower)
         if lowers.contains("bullet") { return true }
-        if lowers.filter({ listOpeners.contains($0) }).count >= 2 { return true }
+        if lowers.filter({ ordinals.contains($0) }).count >= 2 { return true }
         for (index, word) in lowers.enumerated() where index + 1 < lowers.count {
             if (word == "number" || word == "point") && (lowers[index + 1] == "one" || lowers[index + 1] == "1") {
                 return true
             }
         }
-        // "one … two … three" each opening a clause.
-        let sequence = ["one", "two", "three"]
+        if containsInOrder(lowers, ["one", "two", "three"]) || containsInOrder(lowers, ["1", "2", "3"]) {
+            return true
+        }
+        // "first" on its own, followed by a comma-separated run.
+        if let opener = lowers.firstIndex(where: { $0 == "first" || $0 == "1st" || $0 == "firstly" }) {
+            let commas = words[opener...].filter { $0.trail.contains(",") }.count
+            if commas >= 2 { return true }
+        }
+        return false
+    }
+
+    private static func containsInOrder(_ words: [String], _ sequence: [String]) -> Bool {
         var found = 0
-        for word in lowers where found < sequence.count && word == sequence[found] {
+        for word in words where found < sequence.count && word == sequence[found] {
             found += 1
         }
         return found == sequence.count
