@@ -38,8 +38,14 @@ struct SpokenCommandRule {
     private static let nounFollowers: Set<String> = ["of", "for", "in", "when", "where", "during", "between"]
 
     func apply(_ tokens: inout [Token]) {
+        quotes(&tokens)
         var index = 0
         while index < tokens.count {
+            if let length = Self.bulletLength(at: index, in: tokens) {
+                tokens.replaceSubrange(index..<(index + length), with: [Token(core: "-")])
+                index += 1
+                continue
+            }
             guard let command = Self.command(at: index, in: tokens) else {
                 index += 1
                 continue
@@ -62,6 +68,44 @@ struct SpokenCommandRule {
                 index += 1
             }
         }
+    }
+
+    /// "bullet point" or "bullet" opening a line starts a list item.
+    private static func bulletLength(at index: Int, in tokens: [Token]) -> Int? {
+        guard tokens[index].isWord, tokens[index].lower == "bullet", index == 0 || !tokens[index - 1].isWord else {
+            return nil
+        }
+        let hasPoint = index + 1 < tokens.count && tokens[index + 1].lower == "point"
+        return hasPoint ? 2 : 1
+    }
+
+    /// "quote hello end quote" → "hello". Only when both ends were spoken.
+    private func quotes(_ tokens: inout [Token]) {
+        var index = 0
+        while index < tokens.count {
+            defer { index += 1 }
+            guard tokens[index].isWord, tokens[index].lower == "quote" else { continue }
+            if index > 0, Self.determiners.contains(tokens[index - 1].lower) { continue }
+            guard let close = Self.closingQuote(after: index, in: tokens) else { continue }
+
+            tokens[close.start - 1].trail += "\"" + tokens[close.end - 1].trail
+            tokens[index + 1].lead = "\"" + tokens[index + 1].lead
+            tokens.removeSubrange(close.start..<close.end)
+            tokens.remove(at: index)
+        }
+    }
+
+    private static func closingQuote(after open: Int, in tokens: [Token]) -> (start: Int, end: Int)? {
+        var index = open + 2
+        while index < tokens.count, tokens[index].isWord {
+            let word = tokens[index].lower
+            if word == "unquote" { return (index, index + 1) }
+            if word == "end" || word == "close", index + 1 < tokens.count, tokens[index + 1].lower == "quote" {
+                return (index, index + 2)
+            }
+            index += 1
+        }
+        return nil
     }
 
     private static func command(at index: Int, in tokens: [Token]) -> Command? {

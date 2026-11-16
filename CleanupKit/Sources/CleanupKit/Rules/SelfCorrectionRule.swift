@@ -40,7 +40,7 @@ struct SelfCorrectionRule {
                 index = scratch(&tokens, cueAt: index, cueEnd: cueEnd, sentenceStart: sentenceStart, outcome: &outcome)
                 continue
             }
-            if let removal = Self.replacementRange(cueAt: index, cueEnd: cueEnd, in: tokens) {
+            if let removal = Self.replacementRange(cue: cue, cueAt: index, cueEnd: cueEnd, in: tokens) {
                 tokens.removeSubrange(removal)
                 outcome.resolved = true
                 index = removal.lowerBound
@@ -72,9 +72,13 @@ struct SelfCorrectionRule {
     ) -> Int {
         outcome.resolved = true
         if index > sentenceStart {
-            // Mid-sentence: drop what came before it in this sentence.
-            tokens.removeSubrange(sentenceStart..<cueEnd)
-            return sentenceStart
+            // Mid-sentence: drop what came before it in this sentence. "buy eggs scratch that
+            // just milk" replaces what to buy, not the instruction, so the opening word stays.
+            let keepsOpener = cueEnd < tokens.count && ["just", "only"].contains(tokens[cueEnd].lower)
+                && index > sentenceStart + 1
+            let from = keepsOpener ? sentenceStart + 1 : sentenceStart
+            tokens.removeSubrange(from..<cueEnd)
+            return from
         }
         if index == 0 {
             tokens.removeSubrange(0..<cueEnd)
@@ -88,7 +92,7 @@ struct SelfCorrectionRule {
     }
 
     /// The tokens to delete (the wrong word and the cue) when "X cue Y" is a clear swap.
-    private static func replacementRange(cueAt index: Int, cueEnd: Int, in tokens: [Token]) -> Range<Int>? {
+    private static func replacementRange(cue: [String], cueAt index: Int, cueEnd: Int, in tokens: [Token]) -> Range<Int>? {
         guard index > 0, cueEnd < tokens.count else { return nil }
         let wrong = tokens[index - 1]
         let right = tokens[cueEnd]
@@ -102,7 +106,15 @@ struct SelfCorrectionRule {
 
         let wrongKind = kind(of: wrong, isSentenceStart: sentenceStart(before: index - 1, in: tokens) == index - 1)
         let rightKind = kind(of: right, isSentenceStart: false)
-        guard wrongKind == rightKind, wrongKind != .other else { return nil }
+        if wrongKind == rightKind, wrongKind != .other { return (index - 1)..<cueEnd }
+
+        // "send it to priya sorry i mean rahul": one word swapped for another at the very end.
+        // "I mean" alone is too often just a filler to trust here.
+        let isClearCue = cue != ["i", "mean"] && cue != ["no", "no"]
+        let isLastWord = cueEnd == tokens.count - 1
+        let areContentWords = !Lexicon.functionWords.contains(wrong.lower) && !Lexicon.functionWords.contains(right.lower)
+        let areWords = [wrongKind, rightKind].allSatisfy { $0 == .other || $0 == .name }
+        guard isClearCue, isLastWord, areContentWords, areWords else { return nil }
         return (index - 1)..<cueEnd
     }
 

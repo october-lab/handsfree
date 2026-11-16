@@ -24,7 +24,14 @@ struct CodeSymbolRule {
             }
             if token.isWord, next == "paren", token.lower == "open" || token.lower == "close" {
                 let isOpen = token.lower == "open"
-                output.append(Token(core: isOpen ? "(" : ")", trail: tokens[index + 1].trail, glueLeft: true, glueRight: isOpen))
+                // "foo(" hugs the name before it, but "= (" keeps its space.
+                let afterOperator = output.last?.core == "="
+                output.append(Token(
+                    core: isOpen ? "(" : ")",
+                    trail: tokens[index + 1].trail,
+                    glueLeft: !(isOpen && afterOperator),
+                    glueRight: isOpen
+                ))
                 index += 2
                 continue
             }

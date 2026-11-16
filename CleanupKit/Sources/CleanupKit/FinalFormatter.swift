@@ -1,6 +1,7 @@
 /// Last step before the text is inserted: list bullets and the closing full stop for the mode.
 public enum FinalFormatter {
     private static let chatShortSentenceWords = 12
+    private static let shortLineWords = 2
     private static let bulletPrefixes = ["- ", "* ", "• "]
 
     public static func format(_ text: String, context: ContextMode, mode: CleanupMode) -> String {
@@ -14,7 +15,9 @@ public enum FinalFormatter {
                 lines[index] = bullet + lines[index].dropFirst(prefix.count)
             }
         }
-        if let last = lines.indices.last, !isListLine(lines[last]) {
+        // "first line / second line" dictated as short lines is a note, not sentences.
+        let endsWithShortLine = lines.count > 1 && (lines.last?.split(separator: " ").count ?? 0) <= shortLineWords
+        if let last = lines.indices.last, !isListLine(lines[last]), !endsWithShortLine {
             lines[last] = withFinalStop(lines[last], context: context, isOnlyLine: lines.count == 1)
         }
         return lines.joined(separator: "\n")
@@ -61,7 +64,7 @@ public enum FinalFormatter {
             }
             return output
         }
-        if last.isLetter || last.isNumber {
+        if last.isLetter || last.isNumber || last == "\"" || last == "”" || last == ")" || last == "%" {
             output.append(".")
         } else if last == "," {
             output.removeLast()

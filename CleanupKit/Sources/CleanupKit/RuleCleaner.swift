@@ -1,6 +1,7 @@
 /// The instant, deterministic cleanup step. Runs on every sentence before any model is involved.
 ///
-/// Order: spoken commands → fillers → pause stops → repeats → self-corrections → tidy → dictionary.
+/// Order: spoken commands → fillers → pause stops → repeats → self-corrections → emails and links →
+/// numbers → capitals → phrase punctuation → tidy → dictionary.
 public enum RuleCleaner {
     public struct Options: Sendable {
         public var mode: CleanupMode
@@ -54,7 +55,18 @@ public enum RuleCleaner {
         DanglingStopRule().apply(&tokens)
         RepeatRule(allowlist: options.allowlist).apply(&tokens)
         let correction = SelfCorrectionRule().apply(&tokens)
-        TidyRule(capitaliseStart: options.capitaliseStart, addFinalStop: options.addFinalStop).apply(&tokens)
+        WebRule().apply(&tokens)
+        NumberRule().apply(&tokens)
+        CapitalisationRule().apply(&tokens)
+        PhraseRule(context: options.context).apply(&tokens)
+
+        // Chat: a short one-liner keeps the speaker's casing ("ok sounds good").
+        let isChatOneLiner = options.context == .chat && tokens.count <= 12
+            && !tokens.dropLast().contains { !$0.isWord || $0.endsSentence }
+        TidyRule(
+            capitaliseStart: options.capitaliseStart && !isChatOneLiner,
+            addFinalStop: options.addFinalStop
+        ).apply(&tokens)
         DictionaryRule(entries: options.dictionary).apply(&tokens)
 
         let reasons = AITriggers.reasons(for: tokens, unresolvedCue: correction.unresolved)

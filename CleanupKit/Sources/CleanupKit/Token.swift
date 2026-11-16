@@ -178,6 +178,10 @@ enum Lexicon {
     }
 
     static func isLink(_ core: String) -> Bool {
-        core.contains("://") || core.contains("@") || core.lowercased().hasPrefix("www.")
+        if core.contains("://") || core.contains("@") || core.lowercased().hasPrefix("www.") { return true }
+        // "octoberapps.com/support": a dot with letters on both sides.
+        guard let dot = core.firstIndex(of: "."), dot != core.startIndex else { return false }
+        let after = core.index(after: dot)
+        return after < core.endIndex && core[core.index(before: dot)].isLetter && core[after].isLetter
     }
 }

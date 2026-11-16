@@ -5,8 +5,10 @@ struct DictionaryRule {
 
     func apply(_ tokens: inout [Token]) {
         for entry in entries {
-            let heard = Token.tokenize(entry.heard).map(\.lower)
             let replacement = entry.replacement
+            // With no "heard" form, the word itself is matched so its casing is fixed ("HabitNoon").
+            let spoken = entry.heard.contains(where: { !$0.isWhitespace }) ? entry.heard : replacement
+            let heard = Token.tokenize(spoken).map(\.lower)
             guard !heard.isEmpty, !replacement.isEmpty, !replacement.allSatisfy(\.isWhitespace) else { continue }
             var index = 0
             while index + heard.count <= tokens.count {

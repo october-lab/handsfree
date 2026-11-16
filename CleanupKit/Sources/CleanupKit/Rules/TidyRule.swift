@@ -12,6 +12,8 @@ struct TidyRule {
                 atSentenceStart = true
                 continue
             }
+            // A bullet dash or other symbol does not use up the sentence start.
+            guard tokens[index].core.contains(where: { $0.isLetter || $0.isNumber }) else { continue }
             let lower = tokens[index].lower
             if lower == "i" || lower.hasPrefix("i'") || lower.hasPrefix("i’") {
                 tokens[index].capitalize()
