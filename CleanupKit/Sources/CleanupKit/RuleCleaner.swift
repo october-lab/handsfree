@@ -59,6 +59,7 @@ public enum RuleCleaner {
         NumberRule().apply(&tokens)
         CapitalisationRule().apply(&tokens)
         PhraseRule(context: options.context).apply(&tokens)
+        QuestionRule().apply(&tokens)
 
         // Chat: a short one-liner keeps the speaker's casing ("ok sounds good").
         let isChatOneLiner = options.context == .chat && tokens.count <= 12

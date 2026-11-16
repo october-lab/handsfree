@@ -24,6 +24,7 @@ final class SessionController {
     private(set) var lastDictation: LastDictation?
     /// What happened in the last dictation, for the debug view. Never contains transcript text.
     private(set) var lastLog: DictationLog?
+    @ObservationIgnored private var lastPreview = ""
 
     /// Settings' "try it" box: while armed, the next double-tap is reported instead of dictating.
     var gestureTestArmed = false
@@ -134,7 +135,10 @@ final class SessionController {
             do {
                 let input = try await self.speech.start(
                     contextualStrings: hints,
-                    onPartial: { hud.model.transcript = $0 },
+                    onPartial: { [weak self] in
+                        hud.model.transcript = $0
+                        self?.lastPreview = $0
+                    },
                     onFinal: { _ in }
                 )
                 guard id == self.sessionID else {
@@ -252,7 +256,7 @@ final class SessionController {
         let (text, report) = await TextCleanup.clean(raw, config: cleanupConfig, ai: cleaner)
 
         let elapsed = ContinuousClock.now - stoppedAt
-        let entry = DictationLog(
+        var entry = DictationLog(
             date: Date(),
             locale: speech.localeIdentifier ?? "unknown",
             speechModel: speech.modelName ?? "unknown",
@@ -263,6 +267,10 @@ final class SessionController {
             aiOutcome: report.summary,
             stopToReadyMilliseconds: Int(elapsed / .milliseconds(1))
         )
+        #if DEBUG
+        entry.texts = DictationLog.Texts(preview: lastPreview, raw: raw, cleaned: text)
+        #endif
+        lastPreview = ""
         lastLog = entry
         // Settings and timings only. Transcript text is never logged.
         log.notice("\(entry.oneLine, privacy: .public)")

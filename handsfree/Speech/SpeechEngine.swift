@@ -49,8 +49,8 @@ protocol TranscriptionEngine: AnyObject {
     func cancel() async
 }
 
-/// Apple's on-device SpeechAnalyzer. Prefers SpeechTranscriber and falls back to
-/// DictationTranscriber for locales the newer model doesn't cover.
+/// Apple's on-device SpeechAnalyzer. Prefers DictationTranscriber, which writes emails and
+/// short dictation better, and falls back to SpeechTranscriber.
 @Observable
 final class AppleSpeechEngine: TranscriptionEngine {
     private enum ModuleKind {
@@ -158,21 +158,28 @@ final class AppleSpeechEngine: TranscriptionEngine {
     private func resolveLocale() async {
         // The Mac's own language first (en-IN, say), US English only as a last resort.
         let candidates = [Locale.current, Locale(identifier: "en-US")]
-        let choice = AppSettings.shared.speechModelChoice
-        if choice != .dictationTranscriber, SpeechTranscriber.isAvailable {
+        let order: [ModuleKind] = switch AppSettings.shared.speechModelChoice {
+        case .automatic: [.dictation, .speech]
+        case .dictationTranscriber: [.dictation]
+        case .speechTranscriber: [.speech]
+        }
+        for kind in order {
             for candidate in candidates {
-                if let match = await SpeechTranscriber.supportedLocale(equivalentTo: candidate) {
-                    set(kind: .speech, locale: match)
+                if let match = await supportedLocale(for: kind, equivalentTo: candidate) {
+                    set(kind: kind, locale: match)
                     return
                 }
             }
         }
-        guard choice != .speechTranscriber else { return }
-        for candidate in candidates {
-            if let match = await DictationTranscriber.supportedLocale(equivalentTo: candidate) {
-                set(kind: .dictation, locale: match)
-                return
-            }
+    }
+
+    private func supportedLocale(for kind: ModuleKind, equivalentTo candidate: Locale) async -> Locale? {
+        switch kind {
+        case .dictation:
+            return await DictationTranscriber.supportedLocale(equivalentTo: candidate)
+        case .speech:
+            guard SpeechTranscriber.isAvailable else { return nil }
+            return await SpeechTranscriber.supportedLocale(equivalentTo: candidate)
         }
     }
 
@@ -289,12 +296,20 @@ final class AppleSpeechEngine: TranscriptionEngine {
 
     private func handle(text: String, isFinal: Bool) {
         if isFinal {
-            finalized += text
+            finalized = Self.joined(finalized, text)
             volatile = ""
             onFinal?(text)
         } else {
             volatile = text
         }
-        onPartial?(finalized + volatile)
+        onPartial?(Self.joined(finalized, volatile))
+    }
+
+    /// Segments don't always carry their own space: never let "gmail.com." run into the next word.
+    private static func joined(_ head: String, _ tail: String) -> String {
+        guard let last = head.last, let first = tail.first, !last.isWhitespace, !first.isWhitespace else {
+            return head + tail
+        }
+        return head + " " + tail
     }
 }

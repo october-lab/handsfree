@@ -13,13 +13,21 @@ struct SelfCorrectionRule {
     /// Longest first so "sorry I mean" wins over "I mean".
     static let cues: [[String]] = [
         ["sorry", "i", "mean"],
+        // "sorry I mean" as the recogniser often hears it.
+        ["sorry", "i'm", "in"],
+        ["i", "mean", "to"],
         ["no", "wait"],
         ["no", "sorry"],
+        ["no", "it's"],
         ["i", "mean"],
         ["actually", "no"],
         ["scratch", "that"],
         ["no", "no"],
     ]
+
+    /// Also ordinary speech ("no it's fine"): acted on only for a clear same-kind swap
+    /// (day for day, number for number, name for name), and never flagged otherwise.
+    private static let weakCues: [[String]] = [["no", "it's"], ["i", "mean", "to"]]
 
     private enum WordKind: Equatable {
         case weekday, month, time, number, name, other
@@ -48,6 +56,7 @@ struct SelfCorrectionRule {
             }
             // "no no" is usually emphasis and "I mean" often just opens a sentence: not corrections.
             let isCasual = cue == ["no", "no"] || (cue == ["i", "mean"] && index == sentenceStart)
+                || Self.weakCues.contains(cue)
             if !isCasual {
                 outcome.unresolved = true
             }
@@ -96,7 +105,8 @@ struct SelfCorrectionRule {
         guard index > 0, cueEnd < tokens.count else { return nil }
         let wrong = tokens[index - 1]
         let right = tokens[cueEnd]
-        guard wrong.isWord, right.isWord else { return nil }
+        // A question and its answer are two sentences, not a correction.
+        guard wrong.isWord, right.isWord, !wrong.trail.contains("?") else { return nil }
 
         // "3 pm no wait 4 pm"
         if index > 1, Lexicon.meridiems.contains(wrong.lower), Lexicon.isNumberLike(tokens[index - 2].lower) {
@@ -110,7 +120,7 @@ struct SelfCorrectionRule {
 
         // "send it to priya sorry i mean rahul": one word swapped for another at the very end.
         // "I mean" alone is too often just a filler to trust here.
-        let isClearCue = cue != ["i", "mean"] && cue != ["no", "no"]
+        let isClearCue = cue != ["i", "mean"] && cue != ["no", "no"] && !weakCues.contains(cue)
         let isLastWord = cueEnd == tokens.count - 1
         let areContentWords = !Lexicon.functionWords.contains(wrong.lower) && !Lexicon.functionWords.contains(right.lower)
         let areWords = [wrongKind, rightKind].allSatisfy { $0 == .other || $0 == .name }
@@ -133,7 +143,7 @@ struct SelfCorrectionRule {
             let end = index + cue.count
             guard end <= tokens.count else { continue }
             let slice = tokens[index..<end]
-            if slice.allSatisfy(\.isWord), slice.map(\.lower) == cue {
+            if slice.allSatisfy(\.isWord), slice.map({ String($0.lower.map { $0 == "’" ? "'" : $0 }) }) == cue {
                 return cue
             }
         }

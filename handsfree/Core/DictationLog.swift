@@ -1,7 +1,20 @@
 import Foundation
 
 /// A record of how one dictation was handled: settings, counts and timings only, never the words.
+/// Debug builds also hold the last dictation's text in memory, to see which step changed it.
+/// That text is never written to disk or to the system log.
 struct DictationLog {
+    #if DEBUG
+    struct Texts {
+        /// What the live preview last showed.
+        var preview: String
+        /// The recogniser's final transcript.
+        var raw: String
+        var cleaned: String
+    }
+    var texts: Texts?
+    #endif
+
     var date: Date
     var locale: String
     var speechModel: String

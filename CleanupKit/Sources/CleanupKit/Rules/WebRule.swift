@@ -15,11 +15,104 @@ struct WebRule {
         "telegram": "Telegram", "discord": "Discord",
     ]
     private static let maxNameWords = 3
+    static let emailProviders: Set<String> = [
+        "gmail", "yahoo", "outlook", "hotmail", "icloud", "proton", "protonmail",
+    ]
+    /// What is left of a misheard "at the rate" when it sticks to the domain: "redgmail.com".
+    private static let gluedJunk = ["attherate", "therate", "anthraid", "rate", "red", "the"]
+    /// Spoken forms of "@". The misheard ones count only before a well-known email provider.
+    private static let atForms: [(words: [String], anyDomain: Bool)] = [
+        (["at", "the", "rate", "of"], true), (["at", "the", "rate"], true), (["at", "the", "red"], false),
+        (["at", "rate"], true), (["and", "rate"], false), (["and", "red"], false), (["at", "the"], false),
+        (["anthraid"], false),
+    ]
 
     func apply(_ tokens: inout [Token]) {
+        unglueDomains(&tokens)
+        spokenAtSigns(&tokens)
         addresses(&tokens)
         writtenDomainEmails(&tokens)
+        lowercaseEmails(&tokens)
         handles(&tokens)
+    }
+
+    // MARK: "At the rate"
+
+    /// "gmail.com", "yahoo.co.in": a well-known email provider.
+    private static func isProviderDomain(_ text: some StringProtocol) -> Bool {
+        guard let dot = text.firstIndex(of: "."), text.index(after: dot) < text.endIndex else { return false }
+        return emailProviders.contains(String(text[..<dot]))
+    }
+
+    /// "anthraidgmail.com" → "at gmail.com"; "dpj@thegmail.com" → "dpj@gmail.com".
+    private func unglueDomains(_ tokens: inout [Token]) {
+        var index = 0
+        while index < tokens.count {
+            defer { index += 1 }
+            guard tokens[index].isWord else { continue }
+            let lower = tokens[index].lower
+            let at = lower.firstIndex(of: "@")
+            let domain = at.map { lower[lower.index(after: $0)...] } ?? lower[...]
+            guard let junk = Self.gluedJunk.first(where: { domain.hasPrefix($0) }) else { continue }
+            let rest = domain.dropFirst(junk.count)
+            guard Self.isProviderDomain(rest) else { continue }
+
+            if let at {
+                tokens[index].core = String(lower[...at]) + rest
+                continue
+            }
+            tokens[index].core = String(rest)
+            // Drop what is left of the phrase in front ("and", "at the") and say "at" once.
+            var first = index
+            if first >= 2, tokens[first - 2].lower == "at", tokens[first - 1].lower == "the" {
+                first -= 2
+            } else if first >= 1, ["and", "at"].contains(tokens[first - 1].lower) {
+                first -= 1
+            }
+            tokens.replaceSubrange(first..<index, with: [Token(core: "at")])
+            index = first + 1
+        }
+    }
+
+    /// "dpj at the rate gmail dot com" → "dpj at gmail dot com", ready for the email rules.
+    private func spokenAtSigns(_ tokens: inout [Token]) {
+        var index = 1
+        while index < tokens.count {
+            defer { index += 1 }
+            guard tokens[index - 1].isWord, tokens[index - 1].trail.isEmpty else { continue }
+            for form in Self.atForms {
+                let end = index + form.words.count
+                guard end < tokens.count else { continue }
+                let slice = tokens[index..<end]
+                guard slice.map(\.lower) == form.words, slice.allSatisfy({ $0.isWord && $0.trail.isEmpty }),
+                      domainFollows(tokens, at: end, anyDomain: form.anyDomain) else { continue }
+                tokens.replaceSubrange(index..<end, with: [Token(core: "at")])
+                break
+            }
+        }
+    }
+
+    private func domainFollows(_ tokens: [Token], at index: Int, anyDomain: Bool) -> Bool {
+        let token = tokens[index]
+        guard token.isWord else { return false }
+        if !token.core.contains("@"), Lexicon.isLink(token.core) {
+            return anyDomain || Self.isProviderDomain(token.lower)
+        }
+        let reach = anyDomain ? Self.maxNameWords : 1
+        for dot in (index + 1)...(index + reach) where dot + 1 < tokens.count {
+            guard tokens[dot].lower == "dot", Self.topLevelDomains.contains(tokens[dot + 1].lower) else { continue }
+            return anyDomain || Self.emailProviders.contains(token.lower)
+        }
+        return false
+    }
+
+    /// Email addresses are written in lowercase.
+    private func lowercaseEmails(_ tokens: inout [Token]) {
+        for index in tokens.indices where tokens[index].isWord {
+            let core = tokens[index].core
+            guard let at = core.firstIndex(of: "@"), at != core.startIndex, core[at...].contains(".") else { continue }
+            tokens[index].core = core.lowercased()
+        }
     }
 
     // MARK: Emails and links

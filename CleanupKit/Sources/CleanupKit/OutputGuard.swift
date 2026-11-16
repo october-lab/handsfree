@@ -8,7 +8,18 @@ public enum OutputGuard {
         /// Content words appeared that the speaker never said.
         case addedWords
         case lengthChanged
+        /// An email, link, time or amount no longer reads exactly as it did.
+        case changedFormatted
+        /// Days, names or numbers came back in a different order.
+        case reordered
+        /// A question came back as a statement.
+        case questionLost
     }
+
+    private static let scaleWords: Set<String> = [
+        "lakh", "lakhs", "crore", "crores", "hundred", "thousand", "million", "billion",
+    ]
+    private static let amountSymbols: Set<Character> = ["₹", "$", "€", "£", "%"]
 
     private static let listMarkers: Set<String> = [
         "first", "firstly", "second", "secondly", "third", "thirdly", "number", "point", "step", "bullet",
@@ -18,7 +29,15 @@ public enum OutputGuard {
     ///   - input: the rule-cleaned sentence given to the model.
     ///   - output: the model's text (list items joined with spaces).
     ///   - hadCue: a correction cue was present, so a shorter result is expected.
-    public static func check(input: String, output: String, hadCue: Bool, outputIsList: Bool = false) -> Rejection? {
+    ///   - knownWords: the user's Dictionary words, lowercased. Only these may replace a
+    ///     similar-sounding word.
+    public static func check(
+        input: String,
+        output: String,
+        hadCue: Bool,
+        outputIsList: Bool = false,
+        knownWords: Set<String> = []
+    ) -> Rejection? {
         let inputTokens = Token.tokenize(input).filter(\.isWord)
         let outputTokens = Token.tokenize(output).filter(\.isWord)
         guard !outputTokens.isEmpty else { return .empty }
@@ -31,8 +50,12 @@ public enum OutputGuard {
             return .droppedProtected
         }
 
-        // A recognition slip may be swapped for the similar-sounding word that was meant.
-        // New numbers and new names are never allowed.
+        if changesFormatted(inputTokens, outputTokens, input: input, output: output, hadCue: hadCue) {
+            return .changedFormatted
+        }
+
+        // Nothing the speaker didn't say, except a Dictionary word standing in for a
+        // similar-sounding slip. New numbers and new names are never allowed.
         let dropped = inputWords.subtracting(outputWords)
         let added = outputWords.subtracting(inputWords).filter { word in
             guard !word.isEmpty, !Lexicon.functionWords.contains(word), !AITriggers.ordinals.contains(word) else {
@@ -41,11 +64,13 @@ public enum OutputGuard {
             // "3" written as "three" (or the reverse) is the same number, not a new one.
             if let other = otherNumberForm(word), inputWords.contains(other) { return false }
             if Lexicon.hasDigit(word) { return true }
-            return !dropped.contains { soundsAlike($0, word) }
+            return !(knownWords.contains(word) && dropped.contains { soundsAlike($0, word) })
         }
         if !added.isEmpty || addsName(outputTokens, inputWords: inputWords) {
             return .addedWords
         }
+        if reorders(inputTokens, outputTokens) { return .reordered }
+        if !hadCue, count("?", in: output) < count("?", in: input) { return .questionLost }
 
         if !outputIsList {
             let before = Double(inputTokens.count)
@@ -55,6 +80,50 @@ public enum OutputGuard {
             }
         }
         return nil
+    }
+
+    /// Emails, links, times and amounts must come back character for character.
+    private static func changesFormatted(
+        _ inputTokens: [Token],
+        _ outputTokens: [Token],
+        input: String,
+        output: String,
+        hadCue: Bool
+    ) -> Bool {
+        let outputCores = Set(outputTokens.map(\.core))
+        let outputWords = Set(outputTokens.map(\.lower))
+        for token in inputTokens {
+            let core = token.core
+            let isFormatted = Lexicon.isLink(core) || core.hasPrefix("@") || Lexicon.isTime(token.lower)
+                || core.contains(where: amountSymbols.contains)
+            if isFormatted, !hadCue, !outputCores.contains(core) { return true }
+            if scaleWords.contains(token.lower), !outputWords.contains(token.lower) { return true }
+        }
+        for symbol in amountSymbols {
+            let before = count(symbol, in: input)
+            let after = count(symbol, in: output)
+            if after < (hadCue ? min(before, 1) : before) { return true }
+        }
+        return false
+    }
+
+    /// Days, months and numbers the two texts share must keep their order
+    /// ("Thursday, not Friday" must not come back as "Friday, not Thursday").
+    private static func reorders(_ inputTokens: [Token], _ outputTokens: [Token]) -> Bool {
+        func anchors(_ tokens: [Token]) -> [String] {
+            var seen: Set<String> = []
+            return tokens.map(\.lower).filter { word in
+                let isAnchor = Lexicon.weekdays.contains(word) || Lexicon.months.contains(word) || Lexicon.hasDigit(word)
+                return isAnchor && seen.insert(word).inserted
+            }
+        }
+        let before = anchors(inputTokens)
+        let after = anchors(outputTokens)
+        return before.filter(after.contains) != after.filter(before.contains)
+    }
+
+    private static func count(_ character: Character, in text: String) -> Int {
+        text.reduce(0) { $0 + ($1 == character ? 1 : 0) }
     }
 
     /// Numbers, links, mentions and mid-sentence capitalised words (likely names), except

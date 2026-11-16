@@ -77,8 +77,6 @@ public actor FoundationModelsCleaner: TextAICleaner {
         "X, actually no, Y"), delete X and the correction words and keep Y.
         - Fix punctuation: end questions with a question mark, join fragments that were split \
         at a pause, and split run-on sentences.
-        - Fix an obvious recognition slip only when a similar-sounding word is clearly what was \
-        meant, for example "coma" said as punctuation is a comma.
         - When the speaker counts off separate items (first, second, third; 1st, 2nd, 3rd), keep \
         the sentence that introduces them, then put each item on its own line as "1. ", "2. ".
 
@@ -87,6 +85,8 @@ public actor FoundationModelsCleaner: TextAICleaner {
         - Never translate, and never "fix" Indian English or Hinglish phrasing.
         - Never finish an unfinished sentence or invent a missing list item.
         - Never change meaning to resolve ambiguity. When unsure, keep the words.
+        - Never change or reorder emails, links, names, numbers, times or amounts.
+        - Never turn a question into a statement.
         \(toneLine)
 
         Examples:

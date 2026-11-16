@@ -89,7 +89,8 @@ public enum TextCleanup {
         var cleanedParts: [String] = []
         for part in split(rule.text, maxWords: config.maxWordsPerPart) {
             let previous = cleanedParts.last.map(lastSentence)
-            let (text, outcomes) = await cleanPart(part, previous: previous, hadCue: rule.hadCue, ai: ai, mayHalve: true)
+            let known = Set(config.dictionary.flatMap { $0.replacement.lowercased().split(separator: " ").map(String.init) })
+            let (text, outcomes) = await cleanPart(part, previous: previous, hadCue: rule.hadCue, ai: ai, known: known, mayHalve: true)
             cleanedParts.append(text)
             report.outcomes += outcomes
             if Task.isCancelled { break }
@@ -120,6 +121,7 @@ public enum TextCleanup {
         previous: String?,
         hadCue: Bool,
         ai: any TextAICleaner,
+        known: Set<String>,
         mayHalve: Bool
     ) async -> (String, [CleanupReport.AIOutcome]) {
         switch await attempt(part, previous: previous, ai: ai) {
@@ -135,7 +137,7 @@ public enum TextCleanup {
             var outcomes: [CleanupReport.AIOutcome] = []
             for half in halves {
                 let context = texts.last.map(lastSentence) ?? previous
-                let result = await cleanPart(half, previous: context, hadCue: hadCue, ai: ai, mayHalve: false)
+                let result = await cleanPart(half, previous: context, hadCue: hadCue, ai: ai, known: known, mayHalve: false)
                 texts.append(result.0)
                 outcomes += result.1
             }
@@ -146,7 +148,8 @@ public enum TextCleanup {
                 input: part,
                 output: FinalFormatter.strippingListMarkers(output),
                 hadCue: hadCue,
-                outputIsList: isList
+                outputIsList: isList,
+                knownWords: known
             ) {
                 return (part, [.rejected(rejection.rawValue)])
             }

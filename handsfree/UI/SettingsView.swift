@@ -365,6 +365,11 @@ private struct AboutPane: View {
                     logRow("Flags", log.reasons.isEmpty ? "none" : log.reasons.joined(separator: ", "))
                     logRow("Model", log.aiOutcome)
                     logRow("Stop to ready", "\(log.stopToReadyMilliseconds) ms")
+                    if let texts = log.texts {
+                        logRow("Preview", texts.preview)
+                        logRow("Recogniser text", texts.raw)
+                        logRow("Cleaned", texts.cleaned)
+                    }
                 }
                 .textSelection(.enabled)
             } else {
