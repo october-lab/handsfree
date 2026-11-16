@@ -18,6 +18,7 @@ struct WebRule {
 
     func apply(_ tokens: inout [Token]) {
         addresses(&tokens)
+        writtenDomainEmails(&tokens)
         handles(&tokens)
     }
 
@@ -74,6 +75,25 @@ struct WebRule {
             first -= 1
         }
         return words > 0 ? (first, nil) : nil
+    }
+
+    /// "dev at example.com", where the engine already wrote the domain, → dev@example.com.
+    private func writtenDomainEmails(_ tokens: inout [Token]) {
+        var index = 1
+        while index + 1 < tokens.count {
+            let local = tokens[index - 1]
+            let domain = tokens[index + 1]
+            if isPlain(tokens[index], "at"), local.isWord, local.trail.isEmpty, domain.isWord,
+               !Self.boundaryWords.contains(local.lower), !domain.core.contains("@"), Lexicon.isLink(domain.core) {
+                let merged = Token(
+                    core: local.lower + "@" + domain.core.lowercased(),
+                    lead: local.lead,
+                    trail: domain.trail
+                )
+                tokens.replaceSubrange((index - 1)...(index + 1), with: [merged])
+            }
+            index += 1
+        }
     }
 
     // MARK: Handles

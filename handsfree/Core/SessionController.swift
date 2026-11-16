@@ -51,6 +51,12 @@ final class SessionController {
     @ObservationIgnored private var cleanupConfig = TextCleanup.Config()
     @ObservationIgnored private var context = AppContext(appName: nil, bundleID: nil, mode: .standard)
 
+    /// Words the recogniser tends to miss for Indian English and work talk. The user's
+    /// Dictionary words are added to these.
+    private static let builtInHints = [
+        "lakh", "crore", "rupees", "standup", "API", "Slack", "Zoom", "needful", "hai", "kal",
+    ]
+
     /// A stop tap this soon after starting is the tail of the double-tap, not a real stop.
     private static let minimumListening: TimeInterval = 0.4
     private static let cooldown: TimeInterval = 0.3
@@ -121,7 +127,7 @@ final class SessionController {
         hud.showListening(triggerSymbol: settings.triggerKey.symbol)
 
         prepareCleanup()
-        let hints = settings.dictionary.map(\.replacement).filter { !$0.isEmpty }
+        let hints = Self.builtInHints + settings.dictionary.map(\.replacement).filter { !$0.isEmpty }
         let hud = hud
         startTask = Task { [weak self] in
             guard let self else { return false }
@@ -259,7 +265,7 @@ final class SessionController {
         )
         lastLog = entry
         // Settings and timings only. Transcript text is never logged.
-        log.info("\(entry.oneLine, privacy: .public)")
+        log.notice("\(entry.oneLine, privacy: .public)")
         return text
     }
 

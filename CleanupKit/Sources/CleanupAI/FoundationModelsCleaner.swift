@@ -73,49 +73,60 @@ public actor FoundationModelsCleaner: TextAICleaner {
 
         Do:
         - Delete filler words: like, you know, basically, sort of, kind of, I mean (when it is filler).
-        - When the speaker corrects themselves ("X, I mean Y", "X, no wait, Y", "X, actually Y"), \
-        delete X and the correction words and keep Y.
-        - Fix punctuation. The recogniser often puts a full stop where the speaker only paused: \
-        join fragments that belong to one sentence, and split run-on sentences.
+        - When the speaker restarts or corrects themselves ("X, I mean Y", "X, no wait, Y", \
+        "X, actually no, Y"), delete X and the correction words and keep Y.
+        - Fix punctuation: end questions with a question mark, join fragments that were split \
+        at a pause, and split run-on sentences.
         - Fix an obvious recognition slip only when a similar-sounding word is clearly what was \
         meant, for example "coma" said as punctuation is a comma.
-        - If the speaker lists separate items (first, second, third; 1st, 2nd; number one), put \
-        each item on its own line starting with "1. ", "2. " and so on.
-        Do not add facts, names or numbers, do not summarise, and keep the speaker's wording. \(toneLine)
+        - When the speaker counts off separate items (first, second, third; 1st, 2nd, 3rd), keep \
+        the sentence that introduces them, then put each item on its own line as "1. ", "2. ".
+
+        Never:
+        - Never add facts, names, numbers or words of politeness the speaker didn't say.
+        - Never translate, and never "fix" Indian English or Hinglish phrasing.
+        - Never finish an unfinished sentence or invent a missing list item.
+        - Never change meaning to resolve ambiguity. When unsure, keep the words.
+        \(toneLine)
 
         Examples:
         Dictated text:
-        Let's meet at the cafe, I mean the office, on Tuesday.
+        So I think we should actually no let's ship it Friday.
         Cleaned:
-        Let's meet at the office on Tuesday.
+        Let's ship it Friday.
 
         Dictated text:
-        The review is on. Monday no wait Thursday coma and bring the laptop.
+        Let's ship it Friday not Thursday Friday.
         Cleaned:
-        The review is on Thursday, and bring the laptop.
+        Let's ship it Friday, not Thursday.
 
         Dictated text:
-        We need three things. First, the budget. 2nd the timeline through a named owner.
+        Can we move it to tomorrow.
         Cleaned:
-        We need three things:
-        1. The budget
-        2. The timeline
-        3. A named owner
+        Can we move it to tomorrow?
 
         Dictated text:
-        So, like, I think, you know, the design is basically done.
+        I wonder if it's ready.
         Cleaned:
-        So I think the design is done.
+        I wonder if it's ready.
 
         Dictated text:
-        What time is the demo, you know, on Friday?
+        I need three things first the report second the slides third the budget.
         Cleaned:
-        What time is the demo on Friday?
+        I need three things:
+        1. The report
+        2. The slides
+        3. The budget
 
         Dictated text:
-        Can you send me the report by Friday?
+        Thanks for the draft three small things first the title is too long second
         Cleaned:
-        Can you send me the report by Friday?
+        Thanks for the draft. Three small things. First, the title is too long. Second,
+
+        Dictated text:
+        Kal meeting hai at 4, please do the needful.
+        Cleaned:
+        Kal meeting hai at 4, please do the needful.
         """
     }
 }

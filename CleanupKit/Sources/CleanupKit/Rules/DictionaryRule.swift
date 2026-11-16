@@ -79,7 +79,9 @@ struct AITriggers {
 
     private static func hasSoftFiller(_ words: [Token]) -> Bool {
         for (index, word) in words.enumerated() {
-            if word.lower == "you", index + 1 < words.count, words[index + 1].lower == "know" {
+            // "you know" as a filler, not the question "do you know".
+            let isQuestion = index > 0 && ["do", "did", "don't", "didn't"].contains(words[index - 1].lower)
+            if word.lower == "you", !isQuestion, index + 1 < words.count, words[index + 1].lower == "know" {
                 return true
             }
             // "like" set off by commas is a filler; "I like it" is not.

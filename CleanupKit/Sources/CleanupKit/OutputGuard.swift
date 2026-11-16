@@ -27,7 +27,7 @@ public enum OutputGuard {
         let inputWords = Set(inputTokens.map { normalize($0.core) })
 
         for protected in protectedWords(in: inputTokens, outputIsList: outputIsList)
-        where !outputWords.contains(protected) {
+        where !outputWords.contains(protected) && !outputWords.contains(otherNumberForm(protected) ?? protected) {
             return .droppedProtected
         }
 
@@ -38,6 +38,8 @@ public enum OutputGuard {
             guard !word.isEmpty, !Lexicon.functionWords.contains(word), !AITriggers.ordinals.contains(word) else {
                 return false
             }
+            // "3" written as "three" (or the reverse) is the same number, not a new one.
+            if let other = otherNumberForm(word), inputWords.contains(other) { return false }
             if Lexicon.hasDigit(word) { return true }
             return !dropped.contains { soundsAlike($0, word) }
         }
@@ -93,6 +95,13 @@ public enum OutputGuard {
             if !inputWords.contains(normalize(token.core)) { return true }
         }
         return false
+    }
+
+    /// "3" ↔ "three", for numbers small enough to be written either way.
+    private static func otherNumberForm(_ word: String) -> String? {
+        if let value = NumberParser.small[word] { return String(value) }
+        if let value = Int(word) { return NumberParser.small.first { $0.value == value }?.key }
+        return nil
     }
 
     /// Close enough in spelling to be the same spoken word misheard ("coma" / "comma").

@@ -34,6 +34,8 @@ struct NumberRule {
         var index = 0
         while index < tokens.count {
             let replacement = digitRun(parser, at: index)
+                ?? phoneNumber(parser, at: index)
+                ?? compactTime(parser, at: index, previous: output.last)
                 ?? date(parser, at: index)
                 ?? number(parser, at: index, previous: output.last)
             if let replacement {
@@ -79,6 +81,31 @@ struct NumberRule {
             text = String(text.prefix(5)) + " " + String(text.suffix(5))
         }
         return Replacement(tokens: [merged(text, parser.tokens, index..<end)], consumed: end - index)
+    }
+
+    /// The engine writes ten spoken digits the US way ("898-501-2344"). Regroup as 5 + 5.
+    private func phoneNumber(_ parser: NumberParser, at index: Int) -> Replacement? {
+        let token = parser.tokens[index]
+        guard token.isWord else { return nil }
+        let digits = token.core.filter(\.isNumber)
+        let isOnlyDigitsAndDashes = token.core.allSatisfy { $0.isNumber || $0 == "-" }
+        guard digits.count == 10, isOnlyDigitsAndDashes else { return nil }
+        let text = String(digits.prefix(5)) + " " + String(digits.suffix(5))
+        return Replacement(tokens: [Token(core: text, lead: token.lead, trail: token.trail)], consumed: 1)
+    }
+
+    /// "to 340 tomorrow" → "to 3:40 tomorrow": a clock time the engine wrote as one number.
+    private func compactTime(_ parser: NumberParser, at index: Int, previous: Token?) -> Replacement? {
+        let token = parser.tokens[index]
+        guard token.isWord, (3...4).contains(token.core.count), token.core.allSatisfy(\.isNumber),
+              let value = Int(token.core), (1...12).contains(value / 100), value % 100 < 60,
+              let before = previous, before.isWord, before.trail.isEmpty,
+              Self.timePrepositions.contains(before.lower) else { return nil }
+        let following = parser.flows(after: index) ? parser.word(index + 1) : nil
+        guard let following, Self.timeFollowers.contains(following) else { return nil }
+        let minutes = value % 100
+        let text = "\(value / 100):\(minutes < 10 ? "0" : "")\(minutes)"
+        return Replacement(tokens: [Token(core: text, lead: token.lead, trail: token.trail)], consumed: 1)
     }
 
     // MARK: Dates
