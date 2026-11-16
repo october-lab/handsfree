@@ -129,6 +129,8 @@ private struct GeneralPane: View {
 
             Toggle("Play start and stop sounds", isOn: $settings.soundsEnabled)
                 .toggleStyle(.checkbox)
+            Toggle("Show words while I speak", isOn: $settings.showLiveWords)
+                .toggleStyle(.checkbox)
             LoginItemToggle()
         }
         .onDisappear { controller.gestureTestArmed = false }

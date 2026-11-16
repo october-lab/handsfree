@@ -10,6 +10,16 @@ enum Theme {
     static let recordRed = Color(hex: 0xE0533D)
     static let amber = Color(hex: 0xE5A93B)
     static let pill = Color(hex: 0x1D1C1A)
+
+    // The pastel palette from the brief.
+    static let cream = Color(hex: 0xFFFBEA)
+    static let creamDeep = Color(hex: 0xF3EDD8)
+    static let butter = Color(hex: 0xFFD966)
+    static let butterPale = Color(hex: 0xFFF1C2)
+    static let deepYellow = Color(hex: 0xF5B83D)
+    static let ink = Color(hex: 0x2B2A26)
+    static let inkSoft = Color(hex: 0x6B665A)
+    static let peach = Color(hex: 0xFFD8C2)
 }
 
 extension Color {

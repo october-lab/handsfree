@@ -25,6 +25,8 @@ final class SessionController {
     /// What happened in the last dictation, for the debug view. Never contains transcript text.
     private(set) var lastLog: DictationLog?
     @ObservationIgnored private var lastPreview = ""
+    /// Set while the model is tidying: ends the wait and pastes the rule-cleaned text.
+    @ObservationIgnored private var pasteNow: (() -> Void)?
 
     /// Settings' "try it" box: while armed, the next double-tap is reported instead of dictating.
     var gestureTestArmed = false
@@ -75,6 +77,9 @@ final class SessionController {
         hud.model.onAction = { [weak self] action in
             self?.perform(action)
         }
+        hud.model.onCancel = { [weak self] in self?.cancel() }
+        hud.model.onDone = { [weak self] in self?.stop() }
+        hud.model.onPasteNow = { [weak self] in self?.pasteNow?() }
         Task {
             await speech.prepare()
             // Fetch the speech model in the background so the first double-tap just works.
@@ -125,7 +130,7 @@ final class SessionController {
         state = .listening
         startedAt = Date()
         playSound("Tink")
-        hud.showListening(triggerSymbol: settings.triggerKey.symbol)
+        hud.showListening(showsWords: settings.showLiveWords)
 
         prepareCleanup()
         let hints = Self.builtInHints + settings.dictionary.map(\.replacement).filter { !$0.isEmpty }
@@ -253,7 +258,19 @@ final class SessionController {
 
     /// Rules, then one model pass over the whole text. Records what happened for the debug log.
     private func cleanUp(_ raw: String, stoppedAt: ContinuousClock.Instant) async -> String {
-        let (text, report) = await TextCleanup.clean(raw, config: cleanupConfig, ai: cleaner)
+        hud.showProcessing(words: raw.split(whereSeparator: \.isWhitespace).count)
+        let full = await cleanOrPasteNow(raw)
+        let pastedEarly = full == nil
+        let text: String
+        let finalReport: CleanupReport
+        if let full {
+            (text, finalReport) = full
+        } else {
+            // "Paste now": the rules alone, which take no time.
+            var rulesOnly = cleanupConfig
+            rulesOnly.mode = cleanupConfig.mode == .raw ? .raw : .light
+            (text, finalReport) = await TextCleanup.clean(raw, config: rulesOnly, ai: nil)
+        }
 
         let elapsed = ContinuousClock.now - stoppedAt
         var entry = DictationLog(
@@ -262,9 +279,9 @@ final class SessionController {
             speechModel: speech.modelName ?? "unknown",
             cleanupMode: cleanupConfig.mode.rawValue,
             contextMode: context.mode.rawValue,
-            words: report.words,
-            reasons: report.reasons,
-            aiOutcome: report.summary,
+            words: finalReport.words,
+            reasons: finalReport.reasons,
+            aiOutcome: pastedEarly ? "skipped (paste now)" : finalReport.summary,
             stopToReadyMilliseconds: Int(elapsed / .milliseconds(1))
         )
         #if DEBUG
@@ -277,6 +294,28 @@ final class SessionController {
         return text
     }
 
+    /// Runs the full cleanup, unless "Paste now" is clicked first. Nil means it was.
+    private func cleanOrPasteNow(_ raw: String) async -> (text: String, report: CleanupReport)? {
+        let config = cleanupConfig
+        let cleaner = cleaner
+        let full = Task { await TextCleanup.clean(raw, config: config, ai: cleaner) }
+        let race = PasteRace()
+        let result: (text: String, report: CleanupReport)? = await withCheckedContinuation { continuation in
+            pasteNow = {
+                guard race.claim() else { return }
+                full.cancel()
+                continuation.resume(returning: nil)
+            }
+            Task {
+                let value = await full.value
+                guard race.claim() else { return }
+                continuation.resume(returning: value)
+            }
+        }
+        pasteNow = nil
+        return result
+    }
+
     private func insert(_ text: String) async {
         state = .inserting
         let appName = ContextProvider.current().appName
@@ -286,10 +325,7 @@ final class SessionController {
             hud.showInserted()
         case .copiedOnly(let reason):
             lastDictation = LastDictation(text: text, appName: appName, date: Date(), inserted: false)
-            hud.showError(
-                "Copied to clipboard. Paste with ⌘V",
-                action: reason == .noAccessibility ? .fixAccessibility : nil
-            )
+            hud.showCopied(action: reason == .noAccessibility ? .fixAccessibility : nil)
         }
     }
 
@@ -343,5 +379,16 @@ final class SessionController {
     private func playSound(_ name: String) {
         guard settings.soundsEnabled else { return }
         NSSound(named: name)?.play()
+    }
+}
+
+/// Whichever of "cleanup finished" and "Paste now" comes first wins.
+private final class PasteRace {
+    private var claimed = false
+
+    func claim() -> Bool {
+        guard !claimed else { return false }
+        claimed = true
+        return true
     }
 }

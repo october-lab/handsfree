@@ -129,6 +129,10 @@ final class AppSettings {
     var onboardingDone: Bool {
         didSet { defaults.set(onboardingDone, forKey: Key.onboardingDone) }
     }
+    /// Show the words in the pill while speaking. Off by default.
+    var showLiveWords: Bool {
+        didSet { defaults.set(showLiveWords, forKey: Key.showLiveWords) }
+    }
     var speechModelChoice: SpeechModelChoice {
         didSet { defaults.set(speechModelChoice.rawValue, forKey: Key.speechModel) }
     }
@@ -152,6 +156,7 @@ final class AppSettings {
         static let maxDuration = "maxDurationMinutes"
         static let cleanupMode = "cleanupMode"
         static let sounds = "soundsEnabled"
+        static let showLiveWords = "showLiveWords"
         static let onboardingDone = "onboardingDone"
         static let dictionary = "dictionary"
         static let repeatAllowlist = "repeatAllowlist"
@@ -167,6 +172,7 @@ final class AppSettings {
         maxDurationMinutes = minutes == 0 ? 5 : minutes
         cleanupMode = d.string(forKey: Key.cleanupMode).flatMap(CleanupMode.init) ?? .smart
         soundsEnabled = d.object(forKey: Key.sounds) as? Bool ?? true
+        showLiveWords = d.bool(forKey: Key.showLiveWords)
         onboardingDone = d.bool(forKey: Key.onboardingDone)
         speechModelChoice = d.string(forKey: Key.speechModel).flatMap(SpeechModelChoice.init) ?? .automatic
         repeatAllowlist = d.stringArray(forKey: Key.repeatAllowlist) ?? RepeatRule.defaultAllowlist
