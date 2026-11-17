@@ -10,9 +10,13 @@ final class HotkeyMonitor {
         case tap
         case doubleTap
         case escape
+        /// ⌃⌘V: paste the last dictation again.
+        case pasteLast
     }
 
     var onEvent: ((Event) -> Void)?
+    /// Asked when ⌃⌘V is pressed. True handles it here and keeps it from the app in front.
+    var shouldHandlePasteLast: (() -> Bool)?
     /// Asked on every Esc press. Returning true keeps that Esc from reaching the app in front.
     var shouldSwallowEscape: (() -> Bool)?
 
@@ -22,6 +26,7 @@ final class HotkeyMonitor {
     private var retryTimer: Timer?
 
     private static let escapeKeyCode: Int64 = 53
+    private static let vKeyCode: Int64 = 9
     /// Left/right control, shift, command and option bits in the raw flags.
     private static let deviceModifierBits: UInt64 = 0x207F
     private static let fnBit: UInt64 = 0x800000
@@ -101,11 +106,20 @@ final class HotkeyMonitor {
                 onEvent?(.escape)
                 return swallow
             }
+            if keyCode == Self.vKeyCode, Self.isControlCommandOnly(CGEventFlags(rawValue: flags)), shouldHandlePasteLast?() == true {
+                onEvent?(.pasteLast)
+                return true
+            }
 
         default:
             detector.interrupt()
         }
         return false
+    }
+
+    private static func isControlCommandOnly(_ flags: CGEventFlags) -> Bool {
+        let relevant: CGEventFlags = [.maskControl, .maskCommand, .maskShift, .maskAlternate]
+        return flags.intersection(relevant) == [.maskControl, .maskCommand]
     }
 }
 

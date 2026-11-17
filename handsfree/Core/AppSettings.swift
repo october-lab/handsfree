@@ -129,6 +129,11 @@ final class AppSettings {
     var onboardingDone: Bool {
         didSet { defaults.set(onboardingDone, forKey: Key.onboardingDone) }
     }
+    /// Save dictations so Home can list them. On by default (the user's choice); saved only on
+    /// this Mac and can be turned off or cleared in Settings.
+    var keepHistory: Bool {
+        didSet { defaults.set(keepHistory, forKey: Key.keepHistory) }
+    }
     /// Show the words in the pill while speaking. Off by default.
     var showLiveWords: Bool {
         didSet { defaults.set(showLiveWords, forKey: Key.showLiveWords) }
@@ -157,6 +162,7 @@ final class AppSettings {
         static let cleanupMode = "cleanupMode"
         static let sounds = "soundsEnabled"
         static let showLiveWords = "showLiveWords"
+        static let keepHistory = "keepHistory"
         static let onboardingDone = "onboardingDone"
         static let dictionary = "dictionary"
         static let repeatAllowlist = "repeatAllowlist"
@@ -173,6 +179,7 @@ final class AppSettings {
         cleanupMode = d.string(forKey: Key.cleanupMode).flatMap(CleanupMode.init) ?? .smart
         soundsEnabled = d.object(forKey: Key.sounds) as? Bool ?? true
         showLiveWords = d.bool(forKey: Key.showLiveWords)
+        keepHistory = d.object(forKey: Key.keepHistory) as? Bool ?? true
         onboardingDone = d.bool(forKey: Key.onboardingDone)
         speechModelChoice = d.string(forKey: Key.speechModel).flatMap(SpeechModelChoice.init) ?? .automatic
         repeatAllowlist = d.stringArray(forKey: Key.repeatAllowlist) ?? RepeatRule.defaultAllowlist

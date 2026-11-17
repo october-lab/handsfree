@@ -1,9 +1,7 @@
 import AppKit
-import CleanupAI
-import CleanupKit
 import SwiftUI
 
-/// Hosts onboarding in a plain window, since a menu bar app has no main window of its own.
+/// The setup window: a small centered window, separate from the main window.
 final class OnboardingWindow {
     static let shared = OnboardingWindow()
 
@@ -12,17 +10,19 @@ final class OnboardingWindow {
     func show() {
         if window == nil {
             let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 660, height: 560),
+                contentRect: NSRect(x: 0, y: 0, width: 560, height: 520),
                 styleMask: [.titled, .closable, .fullSizeContentView],
                 backing: .buffered,
                 defer: false
             )
-            window.title = "Welcome to \(Theme.appName)"
+            window.title = "Set up \(Theme.appName)"
             window.titlebarAppearsTransparent = true
             window.titleVisibility = .hidden
             window.isReleasedWhenClosed = false
+            window.appearance = NSAppearance(named: .aqua)
             window.contentView = NSHostingView(rootView: OnboardingView { [weak self] in
                 self?.window?.close()
+                MainWindow.shared.show(.home)
             })
             window.center()
             self.window = window
@@ -35,273 +35,155 @@ final class OnboardingWindow {
 struct OnboardingView: View {
     let onFinish: () -> Void
 
-    @Bindable private var settings = AppSettings.shared
+    private let settings = AppSettings.shared
     private let permissions = Permissions.shared
-    private let controller = SessionController.shared
+    private let speech = SessionController.shared.speech
 
-    @State private var step = 0
-    @State private var practiceText = ""
     @State private var downloadError: String?
 
-    private static let stepCount = 4
+    private enum Step: Int, CaseIterable {
+        case microphone, accessibility, speechModel
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
-                ForEach(0..<Self.stepCount, id: \.self) { index in
-                    Capsule()
-                        .fill(index <= step ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(.quaternary))
-                        .frame(width: 26, height: 4)
-                }
-            }
-            .padding(.bottom, 28)
-            .accessibilityLabel("Step \(step + 1) of \(Self.stepCount)")
+        VStack(spacing: 0) {
+            AppMark(size: 56)
+                .padding(.top, 44)
+            Text("Set up \(Theme.appName)")
+                .font(.system(size: 20, weight: .semibold))
+                .padding(.top, 16)
+            Text("Three steps. Everything stays on this Mac.")
+                .foregroundStyle(.secondary)
+                .padding(.top, 4)
 
-            Group {
-                switch step {
-                case 0: welcome
-                case 1: permissionsStep
-                case 2: modelStep
-                default: triggerStep
+            Form {
+                Section {
+                    row(.microphone, "Microphone", "To hear what you say")
+                    row(.accessibility, "Accessibility", "To type text where your cursor is")
+                    row(.speechModel, "Speech model", speechDetail)
+                } footer: {
+                    if let hint {
+                        Text(hint).font(.system(size: 11)).foregroundStyle(.secondary)
+                    }
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .formStyle(.grouped)
+            .scrollDisabled(true)
+            .padding(.horizontal, 12)
+
+            Spacer(minLength: 0)
 
             HStack {
-                if step > 0 {
-                    Button("Back") { step -= 1 }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button(step == Self.stepCount - 1 ? "Finish" : "Continue") {
-                    if step == Self.stepCount - 1 {
-                        settings.onboardingDone = true
-                        onFinish()
-                    } else {
-                        step += 1
-                    }
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(Theme.accent)
-                .controlSize(.large)
-                .disabled((step == 1 && !permissions.allGranted) || (step == 2 && !speechSettled))
-            }
-        }
-        .padding(.horizontal, 48)
-        .padding(.top, 44)
-        .padding(.bottom, 32)
-        .frame(width: 660, height: 560)
-    }
-
-    /// The speech model is either usable or known to be unavailable, so there's nothing to wait for.
-    private var speechSettled: Bool {
-        controller.speech.status == .ready || controller.speech.status == .unsupported
-    }
-
-    private func downloadSpeechModel() {
-        downloadError = nil
-        Task {
-            do {
-                try await controller.speech.downloadModel()
-            } catch {
-                downloadError = "Download failed: \(error.localizedDescription)"
-            }
-        }
-    }
-
-    // MARK: Steps
-
-    private var welcome: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            title("Dictate into any app", subtitle: "Double-tap a key, talk, tap once. Clean text appears at your cursor.")
-            bullet("lock.shield", "Fully on-device", "Your voice and text never leave this Mac. No account, no server.")
-            bullet("hand.tap", "Hands-free", "No holding a key down while you talk.")
-            bullet("text.cursor", "Works everywhere", "Any text field in any app.")
-        }
-    }
-
-    private var permissionsStep: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            title("Two permissions, then you're set", subtitle: "Everything runs on your Mac. Your voice and text never leave it.")
-            PermissionList()
-            if !permissions.accessibility {
-                Text("If the Accessibility switch is on but still shows here as needed, quit and reopen \(Theme.appName).")
-                    .font(.system(size: 12))
+                Text(currentStep.map { "Step \($0.rawValue + 1) of 3" } ?? "All set")
                     .foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private var triggerStep: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            title("Pick your trigger key", subtitle: "Double-tap it to start, tap once to stop, Esc to cancel.")
-            Picker("Trigger key", selection: $settings.triggerKey) {
-                ForEach(TriggerKey.allCases) { key in
-                    Text(key.label).tag(key)
+                Spacer()
+                Button("Continue") {
+                    settings.onboardingDone = true
+                    onFinish()
                 }
+                .buttonStyle(.yellow)
+                .disabled(currentStep != nil)
+                .keyboardShortcut(.defaultAction)
             }
-            .labelsHidden()
-            .frame(width: 220)
-            if settings.triggerKey == .fn {
-                Text("macOS uses “press Fn twice” for its own dictation. Change that first in System Settings → Keyboard → Dictation → Shortcut.")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.amber)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Text("Try it here: click in the box, then double-tap \(settings.triggerKey.shortLabel).")
-                .font(.system(size: 13))
-                .foregroundStyle(.secondary)
-            TextEditor(text: $practiceText)
-                .font(.system(size: 14))
-                .scrollContentBackground(.hidden)
-                .padding(8)
-                .frame(height: 130)
-                .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            LoginItemToggle()
+            .padding(.horizontal, 32)
+            .padding(.bottom, 24)
         }
-    }
-
-    private var modelStep: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            title("Getting the speech model", subtitle: "It lives on your Mac. If it isn't there yet, this is a one-time download.")
-
-            card {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Speech model").fontWeight(.semibold)
-                    speechStatus
-                    if let downloadError {
-                        Text(downloadError)
-                            .font(.system(size: 12))
-                            .foregroundStyle(Theme.recordRed)
-                    }
-                }
-            }
-            card {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Smart cleanup").fontWeight(.semibold)
-                    ModelStatusText(availability: FoundationModelsCleaner.availability)
-                }
-            }
-        }
+        .frame(width: 560, height: 520)
+        .font(.system(size: 13))
+        .tint(Theme.accent)
+        .preferredColorScheme(.light)
         .task {
-            await controller.speech.prepare()
-            if controller.speech.status == .needsDownload {
-                downloadSpeechModel()
+            await speech.prepare()
+            if speech.status == .needsDownload, permissions.allGranted {
+                download()
             }
+        }
+    }
+
+    // MARK: Rows
+
+    private func row(_ step: Step, _ title: String, _ detail: String) -> some View {
+        LabeledContent {
+            status(for: step)
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).fontWeight(.medium)
+                Text(detail).font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 3)
+    }
+
+    @ViewBuilder
+    private func status(for step: Step) -> some View {
+        if isDone(step) {
+            Label(step == .speechModel ? "Ready" : "Allowed", systemImage: "checkmark")
+                .foregroundStyle(Theme.green)
+        } else if step == currentStep {
+            switch step {
+            case .microphone:
+                Button("Allow…") { permissions.request(.microphone) }.buttonStyle(.yellow)
+            case .accessibility:
+                Button("Allow…") { permissions.request(.accessibility) }.buttonStyle(.yellow)
+            case .speechModel:
+                speechAction
+            }
+        } else {
+            Text("Next").foregroundStyle(.secondary)
         }
     }
 
     @ViewBuilder
-    private var speechStatus: some View {
-        switch controller.speech.status {
-        case .ready:
-            Label("Installed and ready", systemImage: "checkmark.circle.fill")
-                .foregroundStyle(Theme.green)
+    private var speechAction: some View {
+        switch speech.status {
+        case .downloading(let fraction):
+            ProgressView(value: fraction).frame(width: 110)
         case .unknown:
             ProgressView().controlSize(.small)
-        case .needsDownload:
-            HStack {
-                Text("Not downloaded yet")
-                Spacer()
-                Button(downloadError == nil ? "Download" : "Try again") {
-                    downloadSpeechModel()
-                }
-            }
-        case .downloading(let fraction):
-            ProgressView(value: fraction) {
-                Text("Downloading…")
-            }
-        case .unsupported:
-            Label("Speech recognition isn't available for your language on this Mac.", systemImage: "exclamationmark.circle")
-                .foregroundStyle(Theme.amber)
+        default:
+            Button(downloadError == nil ? "Download…" : "Try again") { download() }
+                .buttonStyle(.yellow)
         }
     }
 
-    // MARK: Pieces
+    // MARK: State
 
-    private func title(_ text: String, subtitle: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(text)
-                .font(.system(size: 26, weight: .semibold))
-            Text(subtitle)
-                .font(.system(size: 14))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+    private func isDone(_ step: Step) -> Bool {
+        switch step {
+        case .microphone: permissions.microphone
+        case .accessibility: permissions.accessibility
+        // A language the engine can't do won't get better by waiting.
+        case .speechModel: speech.status == .ready || speech.status == .unsupported
         }
-        .padding(.bottom, 8)
     }
 
-    private func bullet(_ icon: String, _ heading: String, _ detail: String) -> some View {
-        HStack(alignment: .top, spacing: 14) {
-            Image(systemName: icon)
-                .font(.system(size: 18))
-                .foregroundStyle(Theme.accent)
-                .frame(width: 26)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(heading).fontWeight(.semibold)
-                Text(detail).foregroundStyle(.secondary)
-            }
-            .font(.system(size: 14))
+    private var currentStep: Step? {
+        Step.allCases.first { !isDone($0) }
+    }
+
+    private var speechDetail: String {
+        switch speech.status {
+        case .unsupported: "Not available for your language on this Mac"
+        case .downloading: "Downloading once, then it works offline"
+        default: "To turn speech into text on this Mac"
         }
-        .padding(.vertical, 4)
     }
 
-    private func card(@ViewBuilder _ content: () -> some View) -> some View {
-        content()
-            .font(.system(size: 13))
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(14)
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.quaternary))
+    private var hint: String? {
+        if let downloadError { return downloadError }
+        if currentStep == .accessibility {
+            return "If Accessibility is already on but still shows here, quit and reopen \(Theme.appName)."
+        }
+        return nil
     }
-}
 
-/// The permission cards. The first one still missing is highlighted and gets the button.
-struct PermissionList: View {
-    private let permissions = Permissions.shared
-
-    private static let rows: [(kind: Permissions.Kind, title: String, reason: String)] = [
-        (.microphone, "Microphone", "To hear what you say"),
-        (.accessibility, "Accessibility", "To notice your double-tap and type the text at your cursor"),
-    ]
-
-    var body: some View {
-        let current = Self.rows.first { !permissions.isGranted($0.kind) }?.title
-        VStack(spacing: 10) {
-            ForEach(Self.rows, id: \.title) { row in
-                let granted = permissions.isGranted(row.kind)
-                let isCurrent = row.title == current
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(row.title)
-                            .font(.system(size: 14, weight: .semibold))
-                        Text(row.reason)
-                            .font(.system(size: 13))
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    if granted {
-                        Text("Allowed ✓")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Theme.green)
-                    } else if isCurrent {
-                        Button(row.kind == .microphone ? "Allow" : "Open System Settings") {
-                            permissions.request(row.kind)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(Theme.accent)
-                    } else {
-                        Text("Next")
-                            .font(.system(size: 13))
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 13)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(isCurrent ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(.quaternary), lineWidth: isCurrent ? 2 : 1)
-                )
+    private func download() {
+        downloadError = nil
+        Task {
+            do {
+                try await speech.downloadModel()
+            } catch {
+                downloadError = "Download failed: \(error.localizedDescription)"
             }
         }
     }

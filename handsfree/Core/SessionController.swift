@@ -73,6 +73,10 @@ final class SessionController {
             guard let self else { return false }
             return self.state != .idle
         }
+        hotkey.shouldHandlePasteLast = { [weak self] in
+            guard let self else { return false }
+            return self.state == .idle && self.hasLastDictation
+        }
         hotkey.start()
         hud.model.onAction = { [weak self] action in
             self?.perform(action)
@@ -108,6 +112,8 @@ final class SessionController {
             if state == .listening || state == .processing {
                 cancel()
             }
+        case .pasteLast:
+            pasteLastDictation()
         }
     }
 
@@ -172,6 +178,10 @@ final class SessionController {
     }
 
     private func checkReady() -> Bool {
+        guard !MeetingRecorder.shared.isActive else {
+            hud.showNotice("The note taker is using the mic")
+            return false
+        }
         guard permissions.microphone else {
             hud.showError("Microphone access is needed", action: .openMicrophone)
             return false
@@ -319,6 +329,7 @@ final class SessionController {
     private func insert(_ text: String) async {
         state = .inserting
         let appName = ContextProvider.current().appName
+        HistoryStore.shared.add(text, appName: appName)
         switch await inserter.insert(text) {
         case .inserted:
             lastDictation = LastDictation(text: text, appName: appName, date: Date(), inserted: true)
@@ -358,6 +369,20 @@ final class SessionController {
     }
 
     // MARK: Helpers
+
+    /// Pastes the last dictation again where the cursor is (⌃⌘V or the menu).
+    func pasteLastDictation() {
+        guard state == .idle, let text = lastDictation?.text ?? HistoryStore.shared.entries.first?.text else { return }
+        Task {
+            if case .copiedOnly(let reason) = await inserter.insert(text) {
+                hud.showCopied(action: reason == .noAccessibility ? .fixAccessibility : nil)
+            }
+        }
+    }
+
+    var hasLastDictation: Bool {
+        lastDictation != nil || !HistoryStore.shared.entries.isEmpty
+    }
 
     func copyLastDictation() {
         guard let lastDictation else { return }

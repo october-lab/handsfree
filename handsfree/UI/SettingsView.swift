@@ -2,229 +2,196 @@ import CleanupAI
 import CleanupKit
 import SwiftUI
 
+/// The SwiftUI Settings scene (⌘, from the app menu): the same form as the main window.
 struct SettingsView: View {
-    private enum Pane: String, CaseIterable, Identifiable {
-        case general = "General"
-        case cleanup = "Cleanup"
-        case dictionary = "Dictionary"
-        case permissions = "Permissions"
-        case about = "About"
-
-        var id: String { rawValue }
-    }
-
-    @State private var pane: Pane = .general
-
     var body: some View {
-        HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 2) {
-                ForEach(Pane.allCases) { item in
-                    Button {
-                        pane = item
-                    } label: {
-                        Text(item.rawValue)
-                            .font(.system(size: 13, weight: pane == item ? .semibold : .regular))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 7)
-                            .background(
-                                pane == item ? Theme.accent.opacity(0.14) : .clear,
-                                in: RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            )
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-                Spacer()
-            }
-            .padding(10)
-            .frame(width: 180)
-            .background(.quaternary.opacity(0.35))
-
-            Divider()
-
-            ScrollView {
-                Group {
-                    switch pane {
-                    case .general: GeneralPane()
-                    case .cleanup: CleanupPane()
-                    case .dictionary: DictionaryPane()
-                    case .permissions: PermissionsPane()
-                    case .about: AboutPane()
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(28)
-            }
-        }
-        .frame(width: 760, height: 540)
+        SettingsForm()
+            .frame(minWidth: 560, idealWidth: 640, minHeight: 480, idealHeight: 620)
+            .appLook()
     }
 }
 
-// MARK: - General
-
-private struct GeneralPane: View {
+/// Settings as a native grouped form: Dictation, Cleanup, General, then permissions and about.
+struct SettingsForm: View {
     @Bindable private var settings = AppSettings.shared
     private let controller = SessionController.shared
-
-    @State private var testResult: Date?
+    private let permissions = Permissions.shared
+    private let history = HistoryStore.shared
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            SectionLabel("Shortcut")
+        Form {
+            dictation
+            cleanup
+            general
+            permissionsSection
+            about
+            #if DEBUG
+            debug
+            #endif
+        }
+        .formStyle(.grouped)
+        .frame(maxWidth: 640)
+        .frame(maxWidth: .infinity)
+    }
 
-            SettingRow("Trigger key") {
-                Picker("Trigger key", selection: $settings.triggerKey) {
-                    ForEach(TriggerKey.allCases) { key in
-                        Text(key.label).tag(key)
-                    }
+    // MARK: Dictation
+
+    private var dictation: some View {
+        Section("Dictation") {
+            Picker(selection: $settings.triggerKey) {
+                ForEach(TriggerKey.allCases) { key in
+                    Text(key.label).tag(key)
                 }
-                .labelsHidden()
-                .frame(width: 200)
+            } label: {
+                labelled("Trigger key", "Double-tap to start, tap once to stop, Esc to cancel")
             }
             if settings.triggerKey == .fn {
                 Text("macOS uses “press Fn twice” for its own dictation. Change that first in System Settings → Keyboard → Dictation → Shortcut.")
-                    .font(.system(size: 12))
+                    .font(.system(size: 11))
                     .foregroundStyle(Theme.amber)
-                    .padding(.leading, 180)
             }
-            SettingRow("Gesture", secondary: true) {
-                Text("Double-tap to start · tap once to stop · Esc to cancel")
-                    .font(.system(size: 13))
-            }
-            SettingRow("Double-tap speed") {
-                HStack(spacing: 10) {
-                    Text("Fast").font(.system(size: 12)).foregroundStyle(.secondary)
+            LabeledContent("Double-tap speed") {
+                HStack(spacing: 8) {
+                    Text("Fast").font(.system(size: 11)).foregroundStyle(.secondary)
                     Slider(value: $settings.doubleTapWindow, in: 0.2...0.5)
-                        .frame(width: 190)
-                    Text("Slow").font(.system(size: 12)).foregroundStyle(.secondary)
+                        .frame(width: 160)
+                    Text("Slow").font(.system(size: 11)).foregroundStyle(.secondary)
                 }
             }
-            tryIt
-
-            Divider()
-            SectionLabel("Recording")
-
-            SettingRow("Stop automatically after") {
-                Picker("Stop automatically after", selection: $settings.maxDurationMinutes) {
-                    ForEach(AppSettings.maxDurationChoices, id: \.self) { minutes in
-                        Text(minutes == 1 ? "1 minute" : "\(minutes) minutes").tag(minutes)
-                    }
-                }
-                .labelsHidden()
-                .frame(width: 130)
+            Picker("Speech engine", selection: $settings.speechModelChoice) {
+                Text("Automatic (Apple)").tag(SpeechModelChoice.automatic)
+                Text("Dictation (Apple)").tag(SpeechModelChoice.dictationTranscriber)
+                Text("Long-form (Apple)").tag(SpeechModelChoice.speechTranscriber)
             }
-            SettingRow("Cleanup", secondary: true) {
-                Picker("Cleanup", selection: $settings.cleanupMode) {
-                    ForEach(CleanupMode.allCases) { mode in
-                        Text(mode.label).tag(mode)
-                    }
-                }
-                .pickerStyle(.radioGroup)
-                .horizontalRadioGroupLayout()
-                .labelsHidden()
-            }
-
-            Divider()
-
-            Toggle("Play start and stop sounds", isOn: $settings.soundsEnabled)
-                .toggleStyle(.checkbox)
-            Toggle("Show words while I speak", isOn: $settings.showLiveWords)
-                .toggleStyle(.checkbox)
-            LoginItemToggle()
-        }
-        .onDisappear { controller.gestureTestArmed = false }
-    }
-
-    private var tryIt: some View {
-        HStack {
-            if controller.gestureTestArmed {
-                Text("Double-tap \(settings.triggerKey.shortLabel) now…")
-            } else {
-                Text("Try it: double-tap your trigger key")
-            }
-            Spacer()
-            if let detected = controller.gestureTestDetectedAt, detected == testResult {
-                Text("Detected ✓")
-                    .fontWeight(.semibold)
-                    .foregroundStyle(Theme.green)
-            }
-            Button(controller.gestureTestArmed ? "Waiting" : "Test") {
-                controller.gestureTestArmed = true
-                Task {
-                    try? await Task.sleep(for: .seconds(6))
-                    controller.gestureTestArmed = false
+            .onChange(of: settings.speechModelChoice) { reloadSpeechEngine() }
+            Picker("Stop automatically after", selection: $settings.maxDurationMinutes) {
+                ForEach(AppSettings.maxDurationChoices, id: \.self) { minutes in
+                    Text(minutes == 1 ? "1 minute" : "\(minutes) minutes").tag(minutes)
                 }
             }
-            .disabled(controller.gestureTestArmed)
-        }
-        .font(.system(size: 13))
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .onChange(of: controller.gestureTestDetectedAt) { _, newValue in
-            testResult = newValue
         }
     }
-}
 
-private struct SettingRow<Content: View>: View {
-    let title: String
-    let secondary: Bool
-    @ViewBuilder let content: Content
+    // MARK: Cleanup
 
-    init(_ title: String, secondary: Bool = false, @ViewBuilder content: () -> Content) {
-        self.title = title
-        self.secondary = secondary
-        self.content = content()
-    }
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 0) {
-            Text(title)
-                .font(.system(size: 13))
-                .foregroundStyle(secondary ? .secondary : .primary)
-                .frame(width: 180, alignment: .leading)
-            content
-            Spacer(minLength: 0)
-        }
-    }
-}
-
-// MARK: - Cleanup
-
-private struct CleanupPane: View {
-    @Bindable private var settings = AppSettings.shared
-    private let controller = SessionController.shared
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            SectionLabel("Cleanup mode")
-            Picker("Cleanup mode", selection: $settings.cleanupMode) {
+    private var cleanup: some View {
+        Section("Cleanup") {
+            Picker(selection: $settings.cleanupMode) {
                 ForEach(CleanupMode.allCases) { mode in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(mode.label)
-                        Text(mode.summary)
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.vertical, 3)
-                    .tag(mode)
+                    Text(mode.label).tag(mode)
+                }
+            } label: {
+                labelled("Mode", settings.cleanupMode.summary)
+            }
+            Toggle("Show words while I speak", isOn: $settings.showLiveWords)
+            if settings.cleanupMode == .smart, FoundationModelsCleaner.availability != .available {
+                ModelStatusText(availability: FoundationModelsCleaner.availability)
+                    .font(.system(size: 11))
+            }
+        }
+    }
+
+    // MARK: General
+
+    private var general: some View {
+        Section("General") {
+            Toggle("Start and stop sounds", isOn: $settings.soundsEnabled)
+            LoginItemToggle()
+            Toggle(isOn: $settings.keepHistory) {
+                labelled("Keep history", "Saved only on this Mac · \(history.entries.count) dictations")
+            }
+            if !history.entries.isEmpty {
+                LabeledContent("Saved dictations") {
+                    Button("Clear history…", role: .destructive) { history.clear() }
                 }
             }
-            .pickerStyle(.radioGroup)
-            .labelsHidden()
+        }
+    }
 
-            Divider()
-            SectionLabel("On-device model")
-            ModelStatusText(availability: FoundationModelsCleaner.availability)
+    // MARK: Permissions
 
-            Divider()
-            SectionLabel("App-aware tone")
-            Text("Casual in chat apps, fuller sentences in mail, and no model rewriting in code editors and terminals. If the model takes too long, the lightly cleaned text is inserted instead.")
-                .font(.system(size: 13))
+    private var permissionsSection: some View {
+        Section("Permissions") {
+            permissionRow("Microphone", "To hear what you say", granted: permissions.microphone, kind: .microphone)
+            permissionRow("Accessibility", "To type text where your cursor is", granted: permissions.accessibility, kind: .accessibility)
+            LabeledContent {
+                Button("Run setup again") { OnboardingWindow.shared.show() }
+            } label: {
+                labelled("Setup", "Permissions and the speech model, step by step")
+            }
+        }
+    }
+
+    private func permissionRow(_ title: String, _ detail: String, granted: Bool, kind: Permissions.Kind) -> some View {
+        LabeledContent {
+            if granted {
+                Label("Allowed", systemImage: "checkmark")
+                    .labelStyle(.titleAndIcon)
+                    .foregroundStyle(Theme.green)
+            } else {
+                Button("Allow…") { permissions.request(kind) }
+                    .buttonStyle(.yellow)
+            }
+        } label: {
+            labelled(title, detail)
+        }
+    }
+
+    // MARK: About
+
+    private var about: some View {
+        Section("About") {
+            LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0")
+            if let locale = controller.speech.localeIdentifier {
+                LabeledContent("Speech language", value: Locale.current.localizedString(forIdentifier: locale) ?? locale)
+            }
+            Text("Everything runs on your Mac. No server, no account, and no audio leaves the device.")
+                .font(.system(size: 11))
                 .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    #if DEBUG
+    /// Debug builds only: how the last dictation was handled.
+    private var debug: some View {
+        Section("Debug · last dictation") {
+            LabeledContent("Recogniser in use", value: controller.speech.modelName ?? "none")
+            if let log = controller.lastLog {
+                LabeledContent("Locale", value: log.locale)
+                LabeledContent("Recogniser", value: log.speechModel)
+                LabeledContent("Mode", value: "\(log.cleanupMode) / \(log.contextMode)")
+                LabeledContent("Words", value: "\(log.words)")
+                LabeledContent("Flags", value: log.reasons.isEmpty ? "none" : log.reasons.joined(separator: ", "))
+                LabeledContent("Model", value: log.aiOutcome)
+                LabeledContent("Stop to ready", value: "\(log.stopToReadyMilliseconds) ms")
+                if let texts = log.texts {
+                    LabeledContent("Preview") { Text(texts.preview).textSelection(.enabled) }
+                    LabeledContent("Recogniser text") { Text(texts.raw).textSelection(.enabled) }
+                    LabeledContent("Cleaned") { Text(texts.cleaned).textSelection(.enabled) }
+                }
+            } else {
+                Text("Nothing yet. Dictate once and come back.").foregroundStyle(.secondary)
+            }
+        }
+    }
+    #endif
+
+    // MARK: Pieces
+
+    private func labelled(_ title: String, _ detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+            Text(detail).font(.system(size: 11)).foregroundStyle(.secondary)
+        }
+    }
+
+    private func reloadSpeechEngine() {
+        Task {
+            await controller.speech.reset()
+            await controller.speech.prepare()
+            if controller.speech.status == .needsDownload {
+                try? await controller.speech.downloadModel()
+            }
         }
     }
 }
@@ -258,7 +225,7 @@ struct ModelStatusText: View {
 
 // MARK: - Dictionary
 
-private struct DictionaryPane: View {
+struct DictionaryPane: View {
     @Bindable private var settings = AppSettings.shared
 
     var body: some View {
@@ -290,104 +257,107 @@ private struct DictionaryPane: View {
             Button("Add word") {
                 settings.dictionary.append(DictionaryEntry(heard: "", replacement: ""))
             }
-        }
-    }
-}
+            .buttonStyle(.softYellow)
 
-// MARK: - Permissions
-
-private struct PermissionsPane: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SectionLabel("Permissions")
-            PermissionList()
-        }
-    }
-}
-
-// MARK: - About
-
-private struct AboutPane: View {
-    private let controller = SessionController.shared
-    @Bindable private var settings = AppSettings.shared
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(Theme.appName)
-                .font(.system(size: 20, weight: .semibold))
-            Text("Version \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0")")
+            Divider().padding(.vertical, 6)
+            SectionLabel("Repeats to keep")
+            Text("Cleanup removes stutters like “the the”. These repeats are on purpose, so they stay.")
+                .font(.system(size: 13))
                 .foregroundStyle(.secondary)
-            Text("Everything runs on your Mac. There is no server, no account and no audio leaving the device.")
                 .fixedSize(horizontal: false, vertical: true)
-            if let locale = controller.speech.localeIdentifier {
-                Text("Speech language: \(Locale.current.localizedString(forIdentifier: locale) ?? locale)")
-                    .foregroundStyle(.secondary)
-            }
-            Button("Run setup again") {
-                OnboardingWindow.shared.show()
-            }
-            #if DEBUG
-            Divider()
-            debugSection
-            #endif
+            AllowlistEditor(items: $settings.repeatAllowlist)
         }
-        .font(.system(size: 13))
     }
+}
 
-    #if DEBUG
-    /// Debug builds only: compare the two recognisers and see how the last dictation was handled.
-    private var debugSection: some View {
+/// Chips for the repeat allowlist, with a field to add more.
+private struct AllowlistEditor: View {
+    @Binding var items: [String]
+    @State private var newItem = ""
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionLabel("Debug")
-            Picker("Recogniser", selection: $settings.speechModelChoice) {
-                ForEach(SpeechModelChoice.allCases) { choice in
-                    Text(choice.label).tag(choice)
+            FlowLayout(spacing: 6) {
+                ForEach(items, id: \.self) { item in
+                    HStack(spacing: 4) {
+                        Text(item)
+                        Button {
+                            items.removeAll { $0 == item }
+                        } label: {
+                            Image(systemName: "xmark").font(.system(size: 8, weight: .bold))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Remove \(item)")
+                    }
+                    .font(.system(size: 12))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Theme.mint, in: Capsule())
                 }
             }
-            .frame(width: 320)
-            .onChange(of: settings.speechModelChoice) {
-                Task {
-                    await controller.speech.reset()
-                    await controller.speech.prepare()
-                    if controller.speech.status == .needsDownload {
-                        try? await controller.speech.downloadModel()
-                    }
-                }
-            }
-            Text("In use: \(controller.speech.modelName ?? "none available for this choice")")
-                .foregroundStyle(.secondary)
-
-            SectionLabel("Last dictation")
-            if let log = controller.lastLog {
-                VStack(alignment: .leading, spacing: 4) {
-                    logRow("Locale", log.locale)
-                    logRow("Recogniser", log.speechModel)
-                    logRow("Mode", "\(log.cleanupMode) / \(log.contextMode)")
-                    logRow("Words", "\(log.words)")
-                    logRow("Flags", log.reasons.isEmpty ? "none" : log.reasons.joined(separator: ", "))
-                    logRow("Model", log.aiOutcome)
-                    logRow("Stop to ready", "\(log.stopToReadyMilliseconds) ms")
-                    if let texts = log.texts {
-                        logRow("Preview", texts.preview)
-                        logRow("Recogniser text", texts.raw)
-                        logRow("Cleaned", texts.cleaned)
-                    }
-                }
-                .textSelection(.enabled)
-            } else {
-                Text("Nothing yet. Dictate once and come back.")
-                    .foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                TextField("Add a repeat, like “ha ha”", text: $newItem)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 240)
+                    .onSubmit(add)
+                Button("Add", action: add)
+                    .buttonStyle(.softYellow)
+                    .disabled(newItem.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
     }
 
-    private func logRow(_ title: String, _ value: String) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(title)
-                .foregroundStyle(.secondary)
-                .frame(width: 110, alignment: .leading)
-            Text(value)
+    private func add() {
+        let item = newItem.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !item.isEmpty, !items.contains(item) else { return }
+        items.append(item)
+        newItem = ""
+    }
+}
+
+/// Lays chips out in rows, wrapping when a row is full.
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rows = arrange(subviews, width: proposal.width ?? .infinity)
+        let height = rows.last.map { $0.y + $0.height } ?? 0
+        return CGSize(width: proposal.width ?? rows.map(\.width).max() ?? 0, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for row in arrange(subviews, width: bounds.width) {
+            var x = bounds.minX
+            for index in row.indices {
+                let size = subviews[index].sizeThatFits(.unspecified)
+                subviews[index].place(at: CGPoint(x: x, y: bounds.minY + row.y), proposal: ProposedViewSize(size))
+                x += size.width + spacing
+            }
         }
     }
-    #endif
+
+    private struct Row {
+        var indices: [Int] = []
+        var y: CGFloat = 0
+        var width: CGFloat = 0
+        var height: CGFloat = 0
+    }
+
+    private func arrange(_ subviews: Subviews, width: CGFloat) -> [Row] {
+        var rows: [Row] = [Row()]
+        for index in subviews.indices {
+            let size = subviews[index].sizeThatFits(.unspecified)
+            var row = rows[rows.count - 1]
+            if !row.indices.isEmpty, row.width + spacing + size.width > width {
+                let y = row.y + row.height + spacing
+                rows.append(Row(y: y))
+                row = rows[rows.count - 1]
+            }
+            row.width += (row.indices.isEmpty ? 0 : spacing) + size.width
+            row.height = max(row.height, size.height)
+            row.indices.append(index)
+            rows[rows.count - 1] = row
+        }
+        return rows
+    }
 }

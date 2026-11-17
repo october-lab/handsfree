@@ -4,7 +4,8 @@ import SwiftUI
 enum Theme {
     static let appName = "Handsfree"
 
-    static let accent = Color(hex: 0x3358D4)
+    /// Buttons, selection and progress. Text on it is always ink.
+    static let accent = Color(hex: 0xF5C443)
     static let green = Color(hex: 0x4F7A35)
     static let pillGreen = Color(hex: 0x8FC46B)
     static let recordRed = Color(hex: 0xE0533D)
@@ -20,6 +21,14 @@ enum Theme {
     static let ink = Color(hex: 0x2B2A26)
     static let inkSoft = Color(hex: 0x6B665A)
     static let peach = Color(hex: 0xFFD8C2)
+    static let inkMid = Color(hex: 0x4A463D)
+    static let mint = Color(hex: 0xCDEFD8)
+    static let lilac = Color(hex: 0xE3DAF7)
+    static let sky = Color(hex: 0xD4E8FA)
+    /// Sidebar selection.
+    static let selection = Color(hex: 0xFBE7A6)
+    static let sidebar = Color(hex: 0xF8F4E3)
+    static let line = Color(hex: 0xECE5CC)
 }
 
 extension Color {
@@ -76,6 +85,58 @@ struct LoginItemToggle: View {
             .onChange(of: enabled) { _, newValue in
                 LoginItem.setEnabled(newValue)
                 enabled = LoginItem.isEnabled
+            }
+    }
+}
+
+/// The main action button: deep yellow with ink text, never white text on yellow.
+struct YellowButtonStyle: ButtonStyle {
+    var prominent = true
+
+    func makeBody(configuration: Configuration) -> some View {
+        YellowButton(configuration: configuration, prominent: prominent)
+    }
+
+    private struct YellowButton: View {
+        let configuration: ButtonStyleConfiguration
+        let prominent: Bool
+        @Environment(\.isEnabled) private var isEnabled
+
+        var body: some View {
+            configuration.label
+                .font(.system(size: 13, weight: prominent ? .semibold : .regular))
+                .foregroundStyle(isEnabled ? Theme.ink : Theme.inkSoft)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(
+                    isEnabled ? (prominent ? Theme.accent : Theme.butterPale) : Theme.creamDeep,
+                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                )
+                .opacity(configuration.isPressed ? 0.75 : 1)
+                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        }
+    }
+}
+
+extension ButtonStyle where Self == YellowButtonStyle {
+    static var yellow: YellowButtonStyle { YellowButtonStyle() }
+    static var softYellow: YellowButtonStyle { YellowButtonStyle(prominent: false) }
+}
+
+/// The app's three-bar mark on a butter tile.
+struct AppMark: View {
+    var size: CGFloat = 30
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+            .fill(Theme.butter)
+            .frame(width: size, height: size)
+            .overlay {
+                HStack(spacing: size * 0.08) {
+                    ForEach([0.3, 0.5, 0.36], id: \.self) { height in
+                        Capsule().fill(Theme.ink).frame(width: size * 0.09, height: size * height)
+                    }
+                }
             }
     }
 }

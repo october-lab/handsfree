@@ -74,7 +74,12 @@ final class Permissions {
     }
 
     func openSettings(_ kind: Kind) {
-        let string = "x-apple.systempreferences:com.apple.preference.security?\(kind.settingsAnchor)"
+        openSystemSettings(anchor: kind.settingsAnchor)
+    }
+
+    /// Opens a page of System Settings → Privacy & Security, such as "Privacy_ScreenCapture".
+    func openSystemSettings(anchor: String) {
+        let string = "x-apple.systempreferences:com.apple.preference.security?\(anchor)"
         if let url = URL(string: string) {
             NSWorkspace.shared.open(url)
         }

@@ -275,6 +275,7 @@
 				INFOPLIST_KEY_LSUIElement = YES;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Handsfree listens while you dictate and turns your speech into text on this Mac.";
+				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Handsfree names meeting notes after your calendar events and offers to start notes when a call begins. Your calendar stays on this Mac.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Handsfree transcribes your dictation on this Mac.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -311,6 +312,7 @@
 				INFOPLIST_KEY_LSUIElement = YES;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Handsfree listens while you dictate and turns your speech into text on this Mac.";
+				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Handsfree names meeting notes after your calendar events and offers to start notes when a call begins. Your calendar stays on this Mac.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Handsfree transcribes your dictation on this Mac.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
