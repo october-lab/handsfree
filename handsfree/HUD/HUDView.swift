@@ -1,32 +1,32 @@
 import SwiftUI
 
-/// The recording pill: drops down from the menu bar, cancel on the far left, Done on the far right.
+/// The recording pill: rises from above the Dock, cancel on the far left, Done on the far right.
 struct HUDView: View {
     let model: HUDModel
 
-    private static let height: CGFloat = 44
-    private static let circle: CGFloat = 32
+    private static let height: CGFloat = 36
+    private static let circle: CGFloat = 26
 
     var body: some View {
         VStack(spacing: 0) {
+            Spacer(minLength: 0)
             if model.state != .hidden {
                 pill
-                    .padding(.top, 8)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .padding(.bottom, 12)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .font(.system(size: 14, weight: .semibold, design: .rounded))
+        .font(.system(size: 12.5, weight: .semibold, design: .rounded))
         .foregroundStyle(Theme.ink)
         .animation(.spring(duration: 0.25), value: model.state)
     }
 
     private var pill: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             content
         }
-        .padding(.horizontal, 6)
+        .padding(.horizontal, 5)
         .frame(height: Self.height)
         .background(fill, in: Capsule())
         .overlay(Capsule().strokeBorder(border, lineWidth: 1.5))
@@ -84,7 +84,7 @@ struct HUDView: View {
     @ViewBuilder
     private var listening: some View {
         Button { model.onCancel?() } label: {
-            badge(Theme.creamDeep) { Image(systemName: "xmark").font(.system(size: 11, weight: .bold)) }
+            badge(Theme.creamDeep) { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)) }
         }
         .buttonStyle(.plain)
         .help("Cancel (Esc)")
@@ -98,12 +98,12 @@ struct HUDView: View {
                 Beads(levels: model.levels).transition(.opacity)
             }
         }
-        .frame(width: 124, height: Self.circle)
+        .frame(width: 96, height: Self.circle)
         .animation(.easeInOut(duration: 0.2), value: model.isSilent)
 
         if model.showsWords, !model.transcript.isEmpty {
             Text(model.transcript)
-                .font(.system(size: 13, weight: .medium, design: .rounded))
+                .font(.system(size: 12, weight: .medium, design: .rounded))
                 .foregroundStyle(Theme.inkSoft)
                 .lineLimit(1)
                 .truncationMode(.head)
@@ -119,7 +119,7 @@ struct HUDView: View {
         Circle()
             .fill(color)
             .frame(width: Self.circle, height: Self.circle)
-            .overlay(symbol().font(.system(size: 14, weight: .semibold)))
+            .overlay(symbol().font(.system(size: 12, weight: .semibold)))
             .contentShape(Circle())
     }
 
@@ -127,7 +127,7 @@ struct HUDView: View {
         Button(action: action) {
             Text(title)
                 .foregroundStyle(.white)
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 13)
                 .frame(height: Self.circle)
                 .background(Theme.ink, in: Capsule())
                 .contentShape(Capsule())
@@ -147,8 +147,8 @@ struct HUDView: View {
 private struct LogoBars: View {
     var body: some View {
         HStack(spacing: 2.5) {
-            ForEach([9.0, 15.0, 11.0], id: \.self) { height in
-                Capsule().fill(Theme.ink).frame(width: 3, height: height)
+            ForEach([7.0, 12.0, 9.0], id: \.self) { height in
+                Capsule().fill(Theme.ink).frame(width: 2.5, height: height)
             }
         }
     }
@@ -163,9 +163,9 @@ private struct Beads: View {
     private static let amber: Set<Int> = [2, 4]
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 3) {
             ForEach(levels.indices, id: \.self) { index in
-                let size = 6 + min(CGFloat(levels[index]), 1) * Self.weights[index % Self.weights.count] * 14
+                let size = 5 + min(CGFloat(levels[index]), 1) * Self.weights[index % Self.weights.count] * 11
                 Circle()
                     .fill(Self.amber.contains(index) ? Theme.deepYellow : Theme.ink)
                     .frame(width: size, height: size)
@@ -185,7 +185,7 @@ private struct BreathingDots: View {
                     let phase = sin(time * 2.4 - Double(index) * 0.9)
                     Circle()
                         .fill(Theme.deepYellow)
-                        .frame(width: 6, height: 6)
+                        .frame(width: 5, height: 5)
                         .opacity(0.35 + 0.65 * (phase + 1) / 2)
                         .scaleEffect(0.85 + 0.15 * (phase + 1) / 2)
                 }
@@ -207,7 +207,7 @@ private struct TidyProgress: View {
             let progress = min(0.95, 1 - exp(-1.6 * elapsed / max(model.tidyEstimate, 0.1)))
             let line = Self.lines[min(Int(progress * 3.2), Self.lines.count - 1)]
             HStack(spacing: 12) {
-                Text(line).frame(width: 140, alignment: .leading)
+                Text(line).frame(width: 126, alignment: .leading)
                 Capsule()
                     .fill(Theme.creamDeep)
                     .frame(width: 130, height: 6)

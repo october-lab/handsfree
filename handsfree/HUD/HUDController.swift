@@ -56,7 +56,7 @@ final class HUDModel {
     var onPasteNow: (() -> Void)?
 }
 
-/// Owns the floating pill under the menu bar. The panel never takes focus, so the cursor
+/// Owns the floating pill above the Dock. The panel never takes focus, so the cursor
 /// stays in the user's app even when the pill is clicked.
 final class HUDController {
     let model = HUDModel()
@@ -66,7 +66,7 @@ final class HUDController {
     private var smoothedLevel: Float = 0
     private var quietSince: Date?
 
-    private static let panelSize = NSSize(width: 560, height: 76)
+    private static let panelSize = NSSize(width: 500, height: 68)
     private static let longTextWords = 200
     private static let silenceLevel: Float = 0.08
     private static let silenceDelay: TimeInterval = 0.7
@@ -109,7 +109,7 @@ final class HUDController {
         hideTask?.cancel()
         guard model.state != .hidden else { return }
         model.state = .hidden
-        // Let the pill slide back up before the panel goes away.
+        // Let the pill slide away before the panel goes.
         hideTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(Self.slideDuration))
             guard !Task.isCancelled else { return }
@@ -154,14 +154,14 @@ final class HUDController {
         }
     }
 
-    /// Top-centre, just under the menu bar, on the screen the pointer is on.
+    /// Bottom-centre, just above the Dock, on the screen the pointer is on.
     private func position(_ panel: NSPanel) {
         let mouse = NSEvent.mouseLocation
         let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
         guard let visible = screen?.visibleFrame else { return }
         let origin = NSPoint(
             x: visible.midX - Self.panelSize.width / 2,
-            y: visible.maxY - Self.panelSize.height
+            y: visible.minY
         )
         panel.setFrame(NSRect(origin: origin, size: Self.panelSize), display: true)
     }
